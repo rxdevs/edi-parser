@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'date'
+
 module EdiScanner
   # Defines a single field extraction rule
   #
@@ -10,9 +12,23 @@ module EdiScanner
   # 2. Qualifier mode: Find qualifier and extract next element
   #    Field.new(:sku, segment: "LIN", after_qualifier: "VC")
   #
+  # Date parsing:
+  #    Field.new(:exp_date, segment: "DTM", index: 2, date_format: :CCYYMMDD)
+  #
   class Field
+    # Supported date formats for EDI
+    DATE_FORMATS = {
+      CCYYMMDD: '%Y%m%d',   # 20231013 (most common in EDI)
+      YYYYMMDD: '%Y%m%d',   # Alias for CCYYMMDD
+      YYMMDD: '%y%m%d',     # 231013
+      MMDDYYYY: '%m%d%Y',   # 10132023
+      MMDDYY: '%m%d%y',     # 101323
+      DDMMYYYY: '%d%m%Y',   # 13102023
+      DDMMYY: '%d%m%y'      # 131023
+    }.freeze
+
     attr_reader :name, :segment, :index, :after_qualifier, :qualifier,
-                :transform, :default, :required, :collect
+                :transform, :default, :required, :collect, :date_format
 
     # @param name [Symbol] Field name in output hash
     # @param segment [String] Segment ID to match (e.g., "LIN", "CTP")
@@ -23,9 +39,11 @@ module EdiScanner
     # @param default [Object] Default value if extraction fails
     # @param required [Boolean] Generate error if missing
     # @param collect [Boolean] Collect all matching values into array
+    # @param date_format [Symbol, String] Parse as date (:CCYYMMDD, :YYMMDD, or strptime format)
     #
     def initialize(name, segment:, index: nil, after_qualifier: nil, qualifier: nil,
-                   transform: nil, default: nil, required: false, collect: false)
+                   transform: nil, default: nil, required: false, collect: false,
+                   date_format: nil)
       @name = name.to_sym
       @segment = segment.to_s
       @index = index
@@ -35,6 +53,7 @@ module EdiScanner
       @default = default
       @required = required
       @collect = collect
+      @date_format = date_format
 
       validate!
     end
@@ -78,7 +97,11 @@ module EdiScanner
 
       return nil if raw_value.nil? || raw_value.empty?
 
-      apply_transform(raw_value, elements)
+      # Apply date parsing first (if configured)
+      value = @date_format ? parse_date(raw_value) : raw_value
+
+      # Then apply custom transform
+      apply_transform(value, elements)
     end
 
     def to_h
@@ -90,7 +113,8 @@ module EdiScanner
         qualifier: @qualifier,
         default: @default,
         required: @required,
-        collect: @collect
+        collect: @collect,
+        date_format: @date_format
       }
     end
 
@@ -136,7 +160,7 @@ module EdiScanner
     def apply_transform(value, elements)
       return value if @transform.nil?
 
-      # Transform receives (value, elements, field) for full context
+      # Transform receives (value, elements, field) based on arity
       case @transform.arity
       when 1
         @transform.call(value)
@@ -145,6 +169,24 @@ module EdiScanner
       else
         @transform.call(value, elements, self)
       end
+    end
+
+    def parse_date(value)
+      return value if value.nil?
+
+      # Get strptime format string
+      format_str = if @date_format.is_a?(Symbol)
+                     DATE_FORMATS[@date_format] || DATE_FORMATS[@date_format.to_s.upcase.to_sym]
+                   else
+                     @date_format.to_s
+                   end
+
+      return value if format_str.nil?
+
+      Date.strptime(value, format_str)
+    rescue ArgumentError
+      # Return original value if parsing fails (Date::Error is a subclass of ArgumentError)
+      value
     end
   end
 end

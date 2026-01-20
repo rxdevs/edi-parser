@@ -1,6 +1,6 @@
 AllCops:
   NewCops: enable
-  TargetRubyVersion: 3.0
+  TargetRubyVersion: 3.3
   SuggestExtensions: false
   Exclude:
     - 'vendor/**/*'
@@ -63,6 +63,13 @@ Naming/PredicatePrefix:
 Style/MultilineBlockChain:
   Exclude:
     - 'test/**/*'
+
+# Allow is_832 - it's an EDI standard transaction set identifier
+Naming/VariableNumber:
+  AllowedIdentifiers:
+    - is_832
+  AllowedPatterns:
+    - '_832'
 
 # Don't auto-convert lambdas that need explicit arguments
 Style/SymbolProc:

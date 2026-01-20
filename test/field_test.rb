@@ -100,4 +100,123 @@ class FieldTest < Minitest::Test
     assert_equal 'VC', hash[:after_qualifier]
     assert hash[:required]
   end
+
+  # Date parsing tests
+  def test_date_format_ccyymmdd
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: :CCYYMMDD)
+
+    elements = %w[DTM 093 20251231]
+    result = field.extract(elements)
+
+    assert_instance_of Date, result
+    assert_equal 2025, result.year
+    assert_equal 12, result.month
+    assert_equal 31, result.day
+  end
+
+  def test_date_format_yyyymmdd_alias
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: :YYYYMMDD)
+
+    elements = %w[DTM 093 20231013]
+    result = field.extract(elements)
+
+    assert_instance_of Date, result
+    assert_equal Date.new(2023, 10, 13), result
+  end
+
+  def test_date_format_yymmdd
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: :YYMMDD)
+
+    elements = %w[DTM 093 231013]
+    result = field.extract(elements)
+
+    assert_instance_of Date, result
+    assert_equal 2023, result.year
+    assert_equal 10, result.month
+    assert_equal 13, result.day
+  end
+
+  def test_date_format_mmddyyyy
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: :MMDDYYYY)
+
+    elements = %w[DTM 093 10132023]
+    result = field.extract(elements)
+
+    assert_instance_of Date, result
+    assert_equal Date.new(2023, 10, 13), result
+  end
+
+  def test_date_format_custom_strptime
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: '%Y-%m-%d')
+
+    elements = %w[DTM 093 2023-10-13]
+    result = field.extract(elements)
+
+    assert_instance_of Date, result
+    assert_equal Date.new(2023, 10, 13), result
+  end
+
+  def test_date_format_invalid_returns_original
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: :CCYYMMDD)
+
+    elements = %w[DTM 093 INVALID]
+    result = field.extract(elements)
+
+    # Returns original string when parsing fails
+    assert_equal 'INVALID', result
+  end
+
+  def test_date_format_with_transform
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: :CCYYMMDD,
+                                  transform: ->(d) { d.strftime('%m/%d/%Y') })
+
+    elements = %w[DTM 093 20231013]
+    result = field.extract(elements)
+
+    assert_equal '10/13/2023', result
+  end
+
+  def test_date_format_lowercase_symbol
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: :ccyymmdd)
+
+    elements = %w[DTM 093 20231013]
+    result = field.extract(elements)
+
+    assert_instance_of Date, result
+    assert_equal Date.new(2023, 10, 13), result
+  end
+
+  def test_to_h_includes_date_format
+    field = EdiScanner::Field.new(:exp_date,
+                                  segment: 'DTM',
+                                  index: 2,
+                                  date_format: :CCYYMMDD)
+
+    hash = field.to_h
+    assert_equal :CCYYMMDD, hash[:date_format]
+  end
 end

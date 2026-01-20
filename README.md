@@ -64,6 +64,93 @@ result = EdiScanner.parse('file.edi', config: {
 1. **Index Mode**: `index: 3` extracts `elements[3]` from segment
 2. **Qualifier Mode**: `after_qualifier: "VC"` finds "VC" in segment and returns next element
 
+### Date Parsing
+
+Automatically parse date strings to Ruby `Date` objects:
+
+```ruby
+config.add_field :exp_date, segment: 'DTM', index: 2, date_format: :CCYYMMDD
+# Input: "20251231" → Output: Date object (2025-12-31)
+```
+
+#### Supported Date Formats
+
+| Format | Pattern | Example |
+|--------|---------|---------|
+| `:CCYYMMDD` / `:YYYYMMDD` | `%Y%m%d` | `20231013` |
+| `:YYMMDD` | `%y%m%d` | `231013` |
+| `:MMDDYYYY` | `%m%d%Y` | `10132023` |
+| `:MMDDYY` | `%m%d%y` | `101323` |
+| `:DDMMYYYY` | `%d%m%Y` | `13102023` |
+| `:DDMMYY` | `%d%m%y` | `131023` |
+
+Custom strptime formats are also supported:
+
+```ruby
+config.add_field :date, segment: 'DTM', index: 2, date_format: '%Y-%m-%d'
+```
+
+Date parsing happens before transforms, so you can chain them:
+
+```ruby
+config.add_field :exp_date, segment: 'DTM', index: 2,
+                 date_format: :CCYYMMDD,
+                 transform: ->(d) { d.strftime('%m/%d/%Y') }
+# Input: "20231013" → Output: "10/13/2023"
+```
+
+Invalid dates return the original string (no error raised).
+
+### Metadata Extraction
+
+Extract file-level metadata (header information) before parsing items:
+
+```ruby
+# Basic usage - extracts all built-in metadata
+metadata = EdiScanner.extract_metadata('file.edi')
+# => { is_832: true, catalog_type: "PC", external_customer_id: "987654321" }
+```
+
+#### Built-in Metadata Fields
+
+| Field | Description | Source |
+|-------|-------------|--------|
+| `is_832` | Boolean - true if ST*832 found | ST segment |
+| `catalog_type` | Catalog type code (e.g., "PC") | BCT segment |
+| `external_customer_id` | Buyer ID (can be overridden) | N1*BY segment, index 4 |
+
+#### Custom Extraction Rules
+
+Override `external_customer_id` or add custom fields:
+
+```ruby
+# Override external_customer_id to use ISA header (Integral-style vendors)
+metadata = EdiScanner.extract_metadata('file.edi', {
+  external_customer_id: { segment: 'ISA', index: 8 }
+})
+# => { is_832: true, catalog_type: "PC", external_customer_id: "16172" }
+
+# Add custom fields
+metadata = EdiScanner.extract_metadata('file.edi', {
+  vendor_id: { segment: 'N1', index: 4, qualifier: { index: 1, value: 'VN' } }
+})
+
+# Using after_qualifier
+metadata = EdiScanner.extract_metadata('file.edi', {
+  vendor_qualifier: { segment: 'N1', after_qualifier: '91' }
+})
+
+# Fully custom extraction via proc
+metadata = EdiScanner.extract_metadata('file.edi', {
+  custom_field: ->(segment_id, elements, raw_line) {
+    return elements[2] if segment_id == 'REF' && elements[1] == 'ZZ'
+    nil
+  }
+})
+```
+
+Metadata extraction stops at the first item segment (LIN) for efficiency.
+
 ## EDI 832 Segments Reference
 
 | Segment | Description | Common Fields |

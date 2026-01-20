@@ -9,6 +9,7 @@ require_relative 'edi_scanner/definition'
 require_relative 'edi_scanner/parse_error'
 require_relative 'edi_scanner/result'
 require_relative 'edi_scanner/engine'
+require_relative 'edi_scanner/metadata_extractor'
 
 module EdiScanner
   class Error < StandardError; end
@@ -48,8 +49,8 @@ module EdiScanner
     #     config.add_field :custom_field, segment: 'REF', index: 2
     #   end
     #
-    def parse(file_path, **options, &block)
-      definition = build_definition(file_path, options, &block)
+    def parse(file_path, **options, &)
+      definition = build_definition(file_path, options, &)
       engine = Engine.new(file_path, definition, options)
       engine.parse
     end
@@ -74,8 +75,8 @@ module EdiScanner
     #     process(item)
     #   end
     #
-    def each(file_path, **options, &config_block)
-      definition = build_definition(file_path, options, &config_block)
+    def each(file_path, **options, &)
+      definition = build_definition(file_path, options, &)
       engine = Engine.new(file_path, definition, options)
       engine.each
     end
@@ -107,6 +108,45 @@ module EdiScanner
     #
     def analyze(file_path)
       Analyzer.analyze(file_path)
+    end
+
+    # Extract file-level metadata from an EDI file
+    #
+    # Extracts header metadata (ST segment validation, BCT catalog type)
+    # before parsing items. Supports custom extraction rules for vendor-specific fields.
+    #
+    # @param file_path [String] Path to the EDI file
+    # @param custom_rules [Hash] Custom extraction rules (field_name => rule)
+    # @param options [Hash] Extraction options
+    # @option options [String] :item_segment Override item boundary segment (default: "LIN")
+    # @option options [String] :encoding File encoding (default: "UTF-8")
+    # @return [Hash] Extracted metadata
+    #
+    # @example Simple usage - built-in metadata only
+    #   metadata = EdiScanner.extract_metadata('file.edi')
+    #   # => { is_832: true, catalog_type: "PC" }
+    #
+    # @example With custom extraction rules
+    #   metadata = EdiScanner.extract_metadata('file.edi', {
+    #     external_customer_id: { segment: 'N1', index: 4, qualifier: { index: 1, value: 'BY' } }
+    #   })
+    #   # => { is_832: true, catalog_type: "PC", external_customer_id: "987654321" }
+    #
+    # @example Vendor-specific (ISA-based extraction)
+    #   metadata = EdiScanner.extract_metadata('file.edi', {
+    #     external_customer_id: { segment: 'ISA', index: 8 }
+    #   })
+    #
+    # @example Fully custom extraction via proc
+    #   metadata = EdiScanner.extract_metadata('file.edi', {
+    #     external_customer_id: ->(segment_id, elements, raw_line) {
+    #       return elements[8]&.strip if segment_id == 'ISA'
+    #       nil
+    #     }
+    #   })
+    #
+    def extract_metadata(file_path, custom_rules = {}, **options)
+      MetadataExtractor.extract(file_path, custom_rules, options)
     end
 
     private

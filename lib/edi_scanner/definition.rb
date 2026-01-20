@@ -37,10 +37,10 @@ module EdiScanner
     #     transform: ->(v) { v.to_f },
     #     required: true
     #
-    def add_field(name, **options)
+    def add_field(name, **)
       raise ConfigurationError, 'Cannot add fields after finalize!' if @finalized
 
-      field = Field.new(name, **options)
+      field = Field.new(name, **)
       @fields << field
       field
     end

@@ -28,12 +28,14 @@ class EdiDebugApp < Roda
 
       begin
         analysis = EdiScanner.analyze(file[:tempfile].path)
+        metadata = EdiScanner.extract_metadata(file[:tempfile].path)
 
         if analysis[:suggested_config] && analysis[:suggested_config][:fields]&.any?
           result = EdiScanner.parse(file[:tempfile].path, config: analysis[:suggested_config])
           view 'results', locals: {
             result: result,
             analysis: analysis,
+            metadata: metadata,
             config: analysis[:suggested_config],
             mode: 'auto',
             filename: file[:filename]
@@ -60,10 +62,12 @@ class EdiDebugApp < Roda
         config = build_config_from_params(r.params)
         result = EdiScanner.parse(file[:tempfile].path, config: config)
         analysis = EdiScanner.analyze(file[:tempfile].path)
+        metadata = EdiScanner.extract_metadata(file[:tempfile].path)
 
         view 'results', locals: {
           result: result,
           analysis: analysis,
+          metadata: metadata,
           config: config,
           mode: 'explicit',
           filename: file[:filename]

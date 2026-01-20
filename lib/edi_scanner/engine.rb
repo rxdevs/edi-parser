@@ -34,10 +34,10 @@ module EdiScanner
     # @yield [Hash] Each parsed item
     # @return [Enumerator] If no block given
     #
-    def each(&block)
+    def each(&)
       return enum_for(:each) unless block_given?
 
-      stream_items(&block)
+      stream_items(&)
     end
 
     private
