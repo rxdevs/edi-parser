@@ -7,7 +7,6 @@ pkg/
 vendor/bundle/
 
 # Ruby version managers
-.ruby-version
 .ruby-gemset
 .rvmrc
 
