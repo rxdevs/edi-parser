@@ -2,11 +2,7 @@
 
 source 'https://rubygems.org'
 
-if ENV['RENDER'] || ENV['RACK_ENV'] == 'production'
-  gem 'edi_scanner', github: 'rxdevs/edi-parser'
-else
-  gem 'edi_scanner', path: '../'
-end
+gem 'edi_scanner', path: '../'
 gem 'erubi', '~> 1.0'
 gem 'puma', '~> 6.0'
 gem 'roda', '~> 3.0'
