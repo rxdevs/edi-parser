@@ -1,0 +1,141 @@
+# frozen_string_literal: true
+
+require_relative 'edi_scanner/version'
+require_relative 'edi_scanner/defaults'
+require_relative 'edi_scanner/sniffer'
+require_relative 'edi_scanner/analyzer'
+require_relative 'edi_scanner/field'
+require_relative 'edi_scanner/definition'
+require_relative 'edi_scanner/parse_error'
+require_relative 'edi_scanner/result'
+require_relative 'edi_scanner/engine'
+
+module EdiScanner
+  class Error < StandardError; end
+  class ConfigurationError < Error; end
+
+  class << self
+    # Parse an EDI file and return all items as an array
+    #
+    # @param file_path [String] Path to the EDI file
+    # @param options [Hash] Parser options
+    # @option options [String] :segment_separator Override segment separator
+    # @option options [String] :element_separator Override element separator
+    # @option options [String] :item_segment Override item boundary segment (default: "LIN")
+    # @option options [Boolean] :skip_detection Skip ISA header detection
+    # @option options [Boolean] :skip_duplicates Skip items with duplicate SKUs (requires :sku field)
+    # @option options [String] :encoding File encoding (default: "UTF-8")
+    # @option options [Hash] :config Hash-based configuration (alternative to block)
+    # @yield [Definition] Configuration block for defining fields (can be combined with hash config)
+    # @return [Result] Parsing result with items and errors
+    #
+    # @example DSL-based configuration
+    #   result = EdiScanner.parse("inventory.edi") do |config|
+    #     config.add_field :sku, segment: "LIN", after_qualifier: "VC", required: true
+    #     config.add_field :price, segment: "CTP", index: 3, qualifier: { index: 2, value: "INV" }
+    #   end
+    #
+    # @example Hash-based configuration
+    #   result = EdiScanner.parse("inventory.edi", config: {
+    #     fields: {
+    #       sku: { segment: 'LIN', after_qualifier: 'VC', required: true },
+    #       price: { segment: 'CTP', index: 3 }
+    #     }
+    #   })
+    #
+    # @example Mixed: hash config + DSL additions
+    #   result = EdiScanner.parse("inventory.edi", config: base_config) do |config|
+    #     config.add_field :custom_field, segment: 'REF', index: 2
+    #   end
+    #
+    def parse(file_path, **options, &block)
+      definition = build_definition(file_path, options, &block)
+      engine = Engine.new(file_path, definition, options)
+      engine.parse
+    end
+
+    # Stream an EDI file, yielding items one at a time
+    # More memory efficient for large files
+    #
+    # @param file_path [String] Path to the EDI file
+    # @param options [Hash] Parser options (same as #parse)
+    # @yield [Definition] Configuration block for defining fields
+    # @return [Enumerator] Enumerator over parsed items
+    #
+    # @example DSL-based
+    #   EdiScanner.each("large_file.edi") do |config|
+    #     config.add_field :sku, segment: "LIN", after_qualifier: "VC"
+    #   end.each do |item|
+    #     process(item)
+    #   end
+    #
+    # @example Hash-based
+    #   EdiScanner.each("large_file.edi", config: field_config).each do |item|
+    #     process(item)
+    #   end
+    #
+    def each(file_path, **options, &config_block)
+      definition = build_definition(file_path, options, &config_block)
+      engine = Engine.new(file_path, definition, options)
+      engine.each
+    end
+
+    # Detect file format from ISA header
+    #
+    # @param file_path [String] Path to the EDI file
+    # @return [Hash] Detected separators { element_separator:, segment_separator: }
+    #
+    def sniff(file_path)
+      Sniffer.detect(file_path)
+    end
+
+    # Analyze an EDI file to detect configuration and suggest field mappings
+    #
+    # @param file_path [String] Path to the EDI file
+    # @return [Hash] Analysis results including:
+    #   - :separators - detected element and segment separators
+    #   - :segments_found - array of segment IDs present in file
+    #   - :lin_qualifiers - qualifiers found in LIN segments
+    #   - :ctp_qualifiers - price type qualifiers found in CTP segments
+    #   - :dtm_qualifiers - date qualifiers found in DTM segments
+    #   - :item_count - number of items (LIN segments) found
+    #   - :suggested_config - ready-to-use config hash for EdiScanner.parse
+    #
+    # @example
+    #   analysis = EdiScanner.analyze('inventory.edi')
+    #   result = EdiScanner.parse('inventory.edi', config: analysis[:suggested_config])
+    #
+    def analyze(file_path)
+      Analyzer.analyze(file_path)
+    end
+
+    private
+
+    def build_definition(file_path, options)
+      definition = Definition.new
+
+      # Apply detected separators unless skipped
+      unless options[:skip_detection]
+        detected = Sniffer.detect(file_path)
+        definition.element_separator = detected[:element_separator] if detected[:element_separator]
+        definition.segment_separator = detected[:segment_separator] if detected[:segment_separator]
+      end
+
+      # Apply hash config
+      definition.from_hash(options[:config]) if options[:config]
+
+      # Apply explicit separator options (highest priority for separators)
+      definition.element_separator = options[:element_separator] if options[:element_separator]
+      definition.segment_separator = options[:segment_separator] if options[:segment_separator]
+      definition.item_segment = options[:item_segment] if options[:item_segment]
+
+      # Let user configure fields via DSL block (can add more fields)
+      yield definition if block_given?
+
+      # Finalize (builds field index)
+      definition.finalize!
+
+      definition
+    end
+  end
+end

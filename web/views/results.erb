@@ -1,0 +1,426 @@
+<div class="max-w-7xl mx-auto">
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-800">Parse Results</h1>
+      <p class="text-gray-600 text-sm mt-1">
+        <span class="font-medium"><%= filename %></span>
+        <span class="mx-2">|</span>
+        Mode: <span class="font-medium"><%= mode == 'auto' ? 'Auto-Detect' : 'Custom Config' %></span>
+      </p>
+    </div>
+    <a href="/" class="px-4 py-2 text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
+      Parse Another File
+    </a>
+  </div>
+
+  <!-- Summary Cards -->
+  <div class="grid grid-cols-4 gap-4 mb-6">
+    <div class="bg-white rounded-lg shadow-sm border p-4">
+      <div class="text-sm text-gray-600">Items Parsed</div>
+      <div class="text-2xl font-bold text-gray-800"><%= result.items.size %></div>
+    </div>
+    <div class="bg-white rounded-lg shadow-sm border p-4">
+      <div class="text-sm text-gray-600">Errors</div>
+      <div class="text-2xl font-bold <%= result.errors.any? ? 'text-red-600' : 'text-green-600' %>">
+        <%= result.errors.size %>
+      </div>
+    </div>
+    <div class="bg-white rounded-lg shadow-sm border p-4">
+      <div class="text-sm text-gray-600">Fields Configured</div>
+      <div class="text-2xl font-bold text-gray-800"><%= config[:fields]&.size || 0 %></div>
+    </div>
+    <div class="bg-white rounded-lg shadow-sm border p-4">
+      <div class="text-sm text-gray-600">Segments Found</div>
+      <div class="text-2xl font-bold text-gray-800"><%= analysis[:segments_found].size %></div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-3 gap-6">
+    <!-- Main content (2/3) -->
+    <div class="col-span-2 space-y-6">
+      <!-- Data Table -->
+      <div class="bg-white rounded-lg shadow-sm border">
+        <div class="px-4 py-3 border-b flex items-center justify-between">
+          <h2 class="font-semibold text-gray-800">Parsed Items</h2>
+          <% if result.items.any? %>
+            <form action="/download-csv" method="post" class="inline">
+              <input type="hidden" name="items" value="<%= result.items.to_json.gsub('"', '&quot;') %>">
+              <input type="hidden" name="filename" value="<%= filename.sub(/\.[^.]+$/, '') %>">
+              <button type="submit" class="text-sm text-blue-600 hover:text-blue-800">
+                Download CSV (All Items)
+              </button>
+            </form>
+          <% end %>
+        </div>
+
+        <% if result.items.any? %>
+          <% headers = result.items.flat_map(&:keys).uniq %>
+
+          <!-- Search and Pagination Controls -->
+          <div class="px-4 py-3 border-b bg-gray-50">
+            <div class="flex items-center justify-between gap-4">
+              <!-- Search -->
+              <div class="flex-1 max-w-md">
+                <div class="relative">
+                  <input type="text" id="search-input" placeholder="Search by SKU, NDC, name..."
+                         class="w-full pl-9 pr-4 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                  <svg class="absolute left-3 top-2.5 h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                  </svg>
+                </div>
+              </div>
+
+              <!-- Pagination Info and Controls -->
+              <div class="flex items-center gap-3 text-sm">
+                <span id="pagination-info" class="text-gray-600"></span>
+                <div class="flex items-center gap-1">
+                  <button id="prev-btn" class="px-3 py-1.5 text-gray-600 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    Prev
+                  </button>
+                  <span id="page-info" class="px-3 py-1.5 text-gray-700"></span>
+                  <button id="next-btn" class="px-3 py-1.5 text-gray-600 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                    Next
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-gray-50 border-b">
+                <tr>
+                  <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">#</th>
+                  <% headers.each do |header| %>
+                    <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">
+                      <%= header.to_s.gsub('_', ' ') %>
+                    </th>
+                  <% end %>
+                </tr>
+              </thead>
+              <tbody id="items-tbody" class="divide-y divide-gray-100">
+                <!-- Rows rendered by JavaScript -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- No Results Message (hidden by default) -->
+          <div id="no-results" class="p-8 text-center text-gray-500 hidden">
+            No items match your search.
+          </div>
+
+          <!-- Bottom Pagination -->
+          <div id="bottom-pagination" class="px-4 py-3 border-t bg-gray-50">
+            <div class="flex items-center justify-end gap-3 text-sm">
+              <span id="pagination-info-bottom" class="text-gray-600"></span>
+              <div class="flex items-center gap-1">
+                <button id="prev-btn-bottom" class="px-3 py-1.5 text-gray-600 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                  Prev
+                </button>
+                <span id="page-info-bottom" class="px-3 py-1.5 text-gray-700"></span>
+                <button id="next-btn-bottom" class="px-3 py-1.5 text-gray-600 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                  Next
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <script>
+            (function() {
+              // Data from server
+              const allItems = <%= result.items.to_json.gsub('</script>', '<\/script>') %>;
+              const headers = <%= headers.map(&:to_s).to_json %>;
+              const pageSize = 100;
+
+              // State
+              let filteredItems = allItems;
+              let currentPage = 1;
+
+              // DOM elements
+              const tbody = document.getElementById('items-tbody');
+              const searchInput = document.getElementById('search-input');
+              const noResults = document.getElementById('no-results');
+              const paginationInfo = document.getElementById('pagination-info');
+              const paginationInfoBottom = document.getElementById('pagination-info-bottom');
+              const pageInfo = document.getElementById('page-info');
+              const pageInfoBottom = document.getElementById('page-info-bottom');
+              const prevBtn = document.getElementById('prev-btn');
+              const nextBtn = document.getElementById('next-btn');
+              const prevBtnBottom = document.getElementById('prev-btn-bottom');
+              const nextBtnBottom = document.getElementById('next-btn-bottom');
+              const bottomPagination = document.getElementById('bottom-pagination');
+
+              // Escape HTML to prevent XSS
+              function escapeHtml(text) {
+                if (text == null) return '';
+                const div = document.createElement('div');
+                div.textContent = String(text);
+                return div.innerHTML;
+              }
+
+              // Filter items by search query
+              function filterItems(query) {
+                if (!query.trim()) return allItems;
+                const q = query.toLowerCase();
+                return allItems.filter(item =>
+                  Object.values(item).some(val => {
+                    if (Array.isArray(val)) {
+                      return val.some(v => String(v).toLowerCase().includes(q));
+                    }
+                    return String(val).toLowerCase().includes(q);
+                  })
+                );
+              }
+
+              // Render a single page of items
+              function renderPage() {
+                const totalItems = filteredItems.length;
+                const totalPages = Math.ceil(totalItems / pageSize);
+                const startIdx = (currentPage - 1) * pageSize;
+                const endIdx = Math.min(startIdx + pageSize, totalItems);
+                const pageItems = filteredItems.slice(startIdx, endIdx);
+
+                // Show/hide no results message
+                if (totalItems === 0) {
+                  noResults.classList.remove('hidden');
+                  tbody.innerHTML = '';
+                  bottomPagination.classList.add('hidden');
+                } else {
+                  noResults.classList.add('hidden');
+                  bottomPagination.classList.remove('hidden');
+
+                  // Build table rows
+                  let html = '';
+                  pageItems.forEach((item, idx) => {
+                    const rowNum = startIdx + idx + 1;
+                    html += '<tr class="hover:bg-gray-50">';
+                    html += '<td class="px-4 py-2 text-gray-500">' + rowNum + '</td>';
+                    headers.forEach(header => {
+                      const value = item[header];
+                      html += '<td class="px-4 py-2 text-gray-800">';
+                      if (Array.isArray(value)) {
+                        html += '<span class="text-xs text-gray-500">' + escapeHtml(value.join(', ')) + '</span>';
+                      } else {
+                        html += escapeHtml(value);
+                      }
+                      html += '</td>';
+                    });
+                    html += '</tr>';
+                  });
+                  tbody.innerHTML = html;
+                }
+
+                // Update pagination info
+                const infoText = totalItems === 0
+                  ? 'No items'
+                  : `Showing ${startIdx + 1}-${endIdx} of ${totalItems.toLocaleString()}`;
+                paginationInfo.textContent = infoText;
+                paginationInfoBottom.textContent = infoText;
+
+                const pageText = totalPages > 0 ? `Page ${currentPage} of ${totalPages}` : '';
+                pageInfo.textContent = pageText;
+                pageInfoBottom.textContent = pageText;
+
+                // Update button states
+                prevBtn.disabled = currentPage <= 1;
+                nextBtn.disabled = currentPage >= totalPages;
+                prevBtnBottom.disabled = currentPage <= 1;
+                nextBtnBottom.disabled = currentPage >= totalPages;
+
+                // Hide pagination if single page
+                const showPagination = totalPages > 1;
+                [prevBtn, nextBtn, pageInfo].forEach(el => {
+                  el.style.visibility = showPagination ? 'visible' : 'hidden';
+                });
+                [prevBtnBottom, nextBtnBottom, pageInfoBottom].forEach(el => {
+                  el.style.visibility = showPagination ? 'visible' : 'hidden';
+                });
+              }
+
+              // Handle search input
+              function handleSearch() {
+                const query = searchInput.value;
+                filteredItems = filterItems(query);
+                currentPage = 1;
+                renderPage();
+              }
+
+              // Debounce helper
+              function debounce(fn, delay) {
+                let timeout;
+                return function(...args) {
+                  clearTimeout(timeout);
+                  timeout = setTimeout(() => fn.apply(this, args), delay);
+                };
+              }
+
+              // Event listeners
+              searchInput.addEventListener('input', debounce(handleSearch, 150));
+
+              prevBtn.addEventListener('click', () => {
+                if (currentPage > 1) {
+                  currentPage--;
+                  renderPage();
+                }
+              });
+
+              nextBtn.addEventListener('click', () => {
+                const totalPages = Math.ceil(filteredItems.length / pageSize);
+                if (currentPage < totalPages) {
+                  currentPage++;
+                  renderPage();
+                }
+              });
+
+              prevBtnBottom.addEventListener('click', () => {
+                if (currentPage > 1) {
+                  currentPage--;
+                  renderPage();
+                  // Scroll to top of table
+                  document.getElementById('search-input').scrollIntoView({ behavior: 'smooth' });
+                }
+              });
+
+              nextBtnBottom.addEventListener('click', () => {
+                const totalPages = Math.ceil(filteredItems.length / pageSize);
+                if (currentPage < totalPages) {
+                  currentPage++;
+                  renderPage();
+                  // Scroll to top of table
+                  document.getElementById('search-input').scrollIntoView({ behavior: 'smooth' });
+                }
+              });
+
+              // Initial render
+              renderPage();
+            })();
+          </script>
+        <% else %>
+          <div class="p-8 text-center text-gray-500">
+            No items were parsed from the file.
+          </div>
+        <% end %>
+      </div>
+
+      <!-- Errors Section -->
+      <% if result.errors.any? %>
+        <div class="bg-white rounded-lg shadow-sm border">
+          <details open>
+            <summary class="px-4 py-3 border-b cursor-pointer hover:bg-gray-50">
+              <span class="font-semibold text-red-700">Errors (<%= result.errors.size %>)</span>
+            </summary>
+            <div class="p-4 space-y-2">
+              <% result.errors.each do |error| %>
+                <div class="p-3 bg-red-50 rounded-lg text-sm">
+                  <div class="font-medium text-red-800">
+                    <%= error.field_name %> - <%= error.error_type %>
+                  </div>
+                  <div class="text-red-700"><%= error.message %></div>
+                  <% if error.line_number %>
+                    <div class="text-red-600 text-xs mt-1">Line: <%= error.line_number %></div>
+                  <% end %>
+                </div>
+              <% end %>
+            </div>
+          </details>
+        </div>
+      <% end %>
+    </div>
+
+    <!-- Sidebar (1/3) -->
+    <div class="space-y-6">
+      <!-- Detected Config -->
+      <div class="bg-white rounded-lg shadow-sm border">
+        <div class="px-4 py-3 border-b">
+          <h2 class="font-semibold text-gray-800">
+            <%= mode == 'auto' ? 'Detected' : 'Used' %> Configuration
+          </h2>
+        </div>
+        <div class="p-4 text-sm">
+          <dl class="space-y-3">
+            <div>
+              <dt class="text-gray-600">Separators</dt>
+              <dd class="font-mono text-gray-800">
+                Element: <code class="bg-gray-100 px-1 rounded"><%= config[:element_separator] %></code>
+                Segment: <code class="bg-gray-100 px-1 rounded"><%= config[:segment_separator] %></code>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-gray-600">Item Segment</dt>
+              <dd class="font-mono text-gray-800">
+                <code class="bg-gray-100 px-1 rounded"><%= config[:item_segment] %></code>
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+
+      <!-- Field Mappings -->
+      <div class="bg-white rounded-lg shadow-sm border">
+        <div class="px-4 py-3 border-b">
+          <h2 class="font-semibold text-gray-800">Field Mappings</h2>
+        </div>
+        <div class="p-4">
+          <% if config[:fields]&.any? %>
+            <div class="space-y-2 text-sm">
+              <% config[:fields].each do |name, field_config| %>
+                <div class="flex justify-between items-start p-2 bg-gray-50 rounded">
+                  <span class="font-medium text-gray-700"><%= name %></span>
+                  <span class="text-right text-gray-600 text-xs">
+                    <%= field_config[:segment] %>
+                    <% if field_config[:after_qualifier] %>
+                      [<%= field_config[:after_qualifier] %>]
+                    <% elsif field_config[:index] %>
+                      @<%= field_config[:index] %>
+                    <% end %>
+                    <% if field_config[:qualifier] %>
+                      <br>when <%= field_config[:qualifier][:value] %>
+                    <% end %>
+                  </span>
+                </div>
+              <% end %>
+            </div>
+          <% else %>
+            <p class="text-gray-500 text-sm">No fields configured</p>
+          <% end %>
+        </div>
+      </div>
+
+      <!-- Analysis Info -->
+      <div class="bg-white rounded-lg shadow-sm border">
+        <details>
+          <summary class="px-4 py-3 border-b cursor-pointer hover:bg-gray-50">
+            <span class="font-semibold text-gray-800">File Analysis</span>
+          </summary>
+          <div class="p-4 text-sm space-y-3">
+            <div>
+              <dt class="text-gray-600 text-xs uppercase">Segments Found</dt>
+              <dd class="text-gray-800 font-mono text-xs mt-1">
+                <%= analysis[:segments_found].join(', ') %>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-gray-600 text-xs uppercase">LIN Qualifiers</dt>
+              <dd class="text-gray-800 font-mono text-xs mt-1">
+                <%= analysis[:lin_qualifiers].any? ? analysis[:lin_qualifiers].join(', ') : 'None' %>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-gray-600 text-xs uppercase">CTP Qualifiers</dt>
+              <dd class="text-gray-800 font-mono text-xs mt-1">
+                <%= analysis[:ctp_qualifiers].any? ? analysis[:ctp_qualifiers].join(', ') : 'None' %>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-gray-600 text-xs uppercase">DTM Qualifiers</dt>
+              <dd class="text-gray-800 font-mono text-xs mt-1">
+                <%= analysis[:dtm_qualifiers].any? ? analysis[:dtm_qualifiers].join(', ') : 'None' %>
+              </dd>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>

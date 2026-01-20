@@ -1,0 +1,156 @@
+<!-- Separators -->
+<div class="mb-6">
+  <h3 class="text-sm font-medium text-gray-700 mb-3">Separators</h3>
+  <div class="grid grid-cols-3 gap-4">
+    <div>
+      <label class="block text-xs text-gray-600 mb-1">Segment Separator</label>
+      <input type="text" name="segment_separator" value="~" maxlength="5"
+        class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm
+               focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+    </div>
+    <div>
+      <label class="block text-xs text-gray-600 mb-1">Element Separator</label>
+      <input type="text" name="element_separator" value="*" maxlength="5"
+        class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm
+               focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+    </div>
+    <div>
+      <label class="block text-xs text-gray-600 mb-1">Item Segment</label>
+      <input type="text" name="item_segment" value="LIN" maxlength="10"
+        class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm
+               focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+    </div>
+  </div>
+</div>
+
+<!-- Field Configuration -->
+<div class="mb-6">
+  <h3 class="text-sm font-medium text-gray-700 mb-3">Fields to Extract</h3>
+  <div class="space-y-4">
+    <!-- SKU -->
+    <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+      <label class="flex items-center min-w-[100px]">
+        <input type="checkbox" name="sku_enabled" checked
+          class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+        <span class="ml-2 text-sm font-medium text-gray-700">SKU</span>
+      </label>
+      <div class="flex-1">
+        <input type="text" name="sku_qualifier" value="VC" placeholder="Qualifier (e.g., VC)"
+          class="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm
+                 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+      </div>
+    </div>
+
+    <!-- NDC -->
+    <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+      <label class="flex items-center min-w-[100px]">
+        <input type="checkbox" name="ndc_enabled" checked
+          class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+        <span class="ml-2 text-sm font-medium text-gray-700">NDC</span>
+      </label>
+      <div class="flex-1">
+        <input type="text" name="ndc_qualifier" value="ND" placeholder="Qualifier (e.g., ND, N4)"
+          class="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm
+                 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+      </div>
+    </div>
+
+    <!-- UPC -->
+    <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+      <label class="flex items-center min-w-[100px]">
+        <input type="checkbox" name="upc_enabled"
+          class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+        <span class="ml-2 text-sm font-medium text-gray-700">UPC</span>
+      </label>
+      <div class="flex-1">
+        <input type="text" name="upc_qualifier" value="UP" placeholder="Qualifier (e.g., UP, UI)"
+          class="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm
+                 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+      </div>
+    </div>
+
+    <!-- Name (PID) -->
+    <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+      <label class="flex items-center min-w-[100px]">
+        <input type="checkbox" name="name_enabled" checked
+          class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+        <span class="ml-2 text-sm font-medium text-gray-700">Name</span>
+      </label>
+      <div class="flex-1 text-sm text-gray-500">
+        From PID segment (position 5)
+      </div>
+    </div>
+
+    <!-- Pack Size (PO4) -->
+    <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+      <label class="flex items-center min-w-[100px]">
+        <input type="checkbox" name="pack_enabled" checked
+          class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+        <span class="ml-2 text-sm font-medium text-gray-700">Pack Info</span>
+      </label>
+      <div class="flex-1 text-sm text-gray-500">
+        Size &amp; Unit from PO4 segment
+      </div>
+    </div>
+
+    <!-- Price -->
+    <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+      <label class="flex items-center min-w-[100px]">
+        <input type="checkbox" name="price_enabled" checked
+          class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+        <span class="ml-2 text-sm font-medium text-gray-700">Price</span>
+      </label>
+      <div class="flex-1 flex gap-2">
+        <div class="w-1/2">
+          <label class="block text-xs text-gray-500 mb-1">Segment</label>
+          <input type="text" name="price_segment" value="CTP" placeholder="e.g., CTP"
+            class="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm
+                   focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+        </div>
+        <div class="w-1/2">
+          <label class="block text-xs text-gray-500 mb-1">Qualifier</label>
+          <input type="text" name="price_qualifier" value="INV" placeholder="e.g., INV, NET, AWP"
+            class="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm
+                   focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+        </div>
+      </div>
+    </div>
+
+    <!-- Expiration Date (DTM) -->
+    <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+      <label class="flex items-center min-w-[100px]">
+        <input type="checkbox" name="expiration_enabled"
+          class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+        <span class="ml-2 text-sm font-medium text-gray-700">Expiration</span>
+      </label>
+      <div class="flex-1">
+        <input type="text" name="date_qualifier" value="093" placeholder="Qualifier (e.g., 093)"
+          class="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm
+                 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+      </div>
+    </div>
+
+    <!-- Stock -->
+    <div class="flex items-center gap-4 p-3 bg-gray-50 rounded-lg">
+      <label class="flex items-center min-w-[100px]">
+        <input type="checkbox" name="stock_enabled" checked
+          class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+        <span class="ml-2 text-sm font-medium text-gray-700">Stock</span>
+      </label>
+      <div class="flex-1 flex gap-2">
+        <div class="w-1/2">
+          <label class="block text-xs text-gray-500 mb-1">Segment</label>
+          <input type="text" name="stock_segment" value="N9" placeholder="e.g., N9"
+            class="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm
+                   focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+        </div>
+        <div class="w-1/2">
+          <label class="block text-xs text-gray-500 mb-1">Qualifier</label>
+          <input type="text" name="stock_qualifier" value="ZZ" placeholder="e.g., ZZ"
+            class="w-full px-3 py-1.5 border border-gray-300 rounded-md text-sm
+                   focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

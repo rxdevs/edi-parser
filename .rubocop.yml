@@ -1,0 +1,71 @@
+AllCops:
+  NewCops: enable
+  TargetRubyVersion: 3.0
+  SuggestExtensions: false
+  Exclude:
+    - 'vendor/**/*'
+    - 'tmp/**/*'
+    - 'web/**/*'
+
+# Reasonable line length (relaxed for tests)
+Layout/LineLength:
+  Max: 120
+  Exclude:
+    - 'test/**/*'
+
+# Parsing code has inherent complexity - relax metrics
+Metrics/MethodLength:
+  Max: 35
+
+Metrics/AbcSize:
+  Max: 30
+  Exclude:
+    - 'test/**/*'
+
+Metrics/CyclomaticComplexity:
+  Max: 15
+
+Metrics/PerceivedComplexity:
+  Max: 15
+
+Metrics/ClassLength:
+  Max: 180
+  Exclude:
+    - 'test/**/*'
+
+Metrics/BlockLength:
+  Exclude:
+    - 'test/**/*'
+
+# Allow parameter lists for Field initialization
+Metrics/ParameterLists:
+  Max: 10
+
+# Documentation not required for every class
+Style/Documentation:
+  Enabled: false
+
+# Allow frozen string literal comment to be optional in tests
+Style/FrozenStringLiteralComment:
+  Exclude:
+    - 'test/**/*'
+
+# Gemspec dependencies are fine in gemspec
+Gemspec/DevelopmentDependencies:
+  Enabled: false
+
+# has_fields_for? is a clear predicate name
+Naming/PredicatePrefix:
+  Exclude:
+    - 'lib/edi_scanner/definition.rb'
+
+# Allow multi-line block chains in tests (common pattern)
+Style/MultilineBlockChain:
+  Exclude:
+    - 'test/**/*'
+
+# Don't auto-convert lambdas that need explicit arguments
+Style/SymbolProc:
+  Exclude:
+    - 'test/**/*'
+    - 'lib/edi_scanner/definition.rb'

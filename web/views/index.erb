@@ -1,0 +1,113 @@
+<div class="max-w-3xl mx-auto">
+  <div class="bg-white rounded-lg shadow-sm border">
+    <div class="tab-group">
+      <!-- Tab Navigation -->
+      <div class="border-b flex">
+        <button type="button" class="tab-btn active" data-tab="auto-detect">Auto-Detect</button>
+        <button type="button" class="tab-btn" data-tab="custom-config">Custom Config</button>
+      </div>
+
+      <!-- Auto-Detect Tab -->
+      <div id="auto-detect" class="tab-content active p-6">
+        <div class="mb-6">
+          <h2 class="text-lg font-semibold text-gray-800 mb-2">Auto-Detect Mode</h2>
+          <p class="text-gray-600 text-sm">
+            Upload an EDI 832 file and the system will automatically detect the configuration
+            based on the segments and qualifiers present in the file.
+          </p>
+        </div>
+
+        <form action="/analyze" method="post" enctype="multipart/form-data">
+          <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-2">EDI File</label>
+            <input type="file" name="file" accept=".edi,.832,.txt" required
+              class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4
+                     file:rounded-md file:border-0 file:text-sm file:font-medium
+                     file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100
+                     border border-gray-300 rounded-lg cursor-pointer">
+          </div>
+
+          <button type="submit"
+            class="w-full bg-blue-600 text-white py-2 px-4 rounded-lg font-medium
+                   hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+            Analyze &amp; Parse
+          </button>
+        </form>
+
+        <% if defined?(analysis) && analysis %>
+          <div class="mt-6 p-4 bg-gray-50 rounded-lg">
+            <h3 class="font-medium text-gray-800 mb-2">Analysis Results</h3>
+            <dl class="grid grid-cols-2 gap-2 text-sm">
+              <dt class="text-gray-600">Segments Found:</dt>
+              <dd class="text-gray-800"><%= analysis[:segments_found].join(', ') %></dd>
+              <dt class="text-gray-600">LIN Qualifiers:</dt>
+              <dd class="text-gray-800"><%= analysis[:lin_qualifiers].join(', ') %></dd>
+              <dt class="text-gray-600">CTP Qualifiers:</dt>
+              <dd class="text-gray-800"><%= analysis[:ctp_qualifiers].join(', ') %></dd>
+              <dt class="text-gray-600">Items Count:</dt>
+              <dd class="text-gray-800"><%= analysis[:item_count] %></dd>
+            </dl>
+          </div>
+        <% end %>
+      </div>
+
+      <!-- Custom Config Tab -->
+      <div id="custom-config" class="tab-content p-6">
+        <div class="mb-6">
+          <h2 class="text-lg font-semibold text-gray-800 mb-2">Custom Configuration</h2>
+          <p class="text-gray-600 text-sm">
+            Specify your own configuration for parsing the EDI file.
+            Enable the fields you want to extract and set the appropriate qualifiers.
+          </p>
+        </div>
+
+        <form action="/parse" method="post" enctype="multipart/form-data">
+          <!-- File Upload -->
+          <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-2">EDI File</label>
+            <input type="file" name="file" accept=".edi,.832,.txt" required
+              class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4
+                     file:rounded-md file:border-0 file:text-sm file:font-medium
+                     file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100
+                     border border-gray-300 rounded-lg cursor-pointer">
+          </div>
+
+          <%= render '_config_form' %>
+
+          <button type="submit"
+            class="w-full bg-blue-600 text-white py-2 px-4 rounded-lg font-medium
+                   hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+            Parse File
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Reference -->
+  <div class="mt-8 bg-white rounded-lg shadow-sm border p-6">
+    <h3 class="text-lg font-semibold text-gray-800 mb-4">EDI 832 Quick Reference</h3>
+    <div class="grid md:grid-cols-2 gap-6 text-sm">
+      <div>
+        <h4 class="font-medium text-gray-700 mb-2">Common LIN Qualifiers</h4>
+        <ul class="space-y-1 text-gray-600">
+          <li><code class="bg-gray-100 px-1 rounded">VC</code> - Vendor Catalog (SKU)</li>
+          <li><code class="bg-gray-100 px-1 rounded">VN</code> - Vendor Number</li>
+          <li><code class="bg-gray-100 px-1 rounded">ND</code> / <code class="bg-gray-100 px-1 rounded">N4</code> - NDC</li>
+          <li><code class="bg-gray-100 px-1 rounded">UP</code> / <code class="bg-gray-100 px-1 rounded">UI</code> - UPC</li>
+          <li><code class="bg-gray-100 px-1 rounded">EN</code> - GTIN/EAN</li>
+        </ul>
+      </div>
+      <div>
+        <h4 class="font-medium text-gray-700 mb-2">Common Price Qualifiers (CTP)</h4>
+        <ul class="space-y-1 text-gray-600">
+          <li><code class="bg-gray-100 px-1 rounded">INV</code> - Invoice Price</li>
+          <li><code class="bg-gray-100 px-1 rounded">NET</code> - Net Price</li>
+          <li><code class="bg-gray-100 px-1 rounded">AWP</code> - Average Wholesale Price</li>
+          <li><code class="bg-gray-100 px-1 rounded">WAC</code> - Wholesale Acquisition Cost</li>
+          <li><code class="bg-gray-100 px-1 rounded">MSR</code> - MSRP</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>

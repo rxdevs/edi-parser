@@ -1,0 +1,42 @@
+# Gem build artifacts
+*.gem
+pkg/
+
+# Bundle
+.bundle/
+vendor/bundle/
+
+# Ruby version managers
+.ruby-version
+.ruby-gemset
+.rvmrc
+
+# IDE/editor
+.idea/
+*.swp
+*.swo
+*~
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test coverage
+coverage/
+
+# Temporary files
+tmp/
+*.tmp
+*.bak
+
+# Log files
+*.log
+
+# Uploaded files (web app)
+web/uploads/
+
+# Private/local files
+edi-docs/
+standard_edi_guide.rtf
+edi_scanner_gem_plan.md
