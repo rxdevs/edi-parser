@@ -5,6 +5,7 @@ pkg/
 # Bundle
 .bundle/
 vendor/bundle/
+web/vendor/
 
 # Ruby version managers
 .ruby-gemset

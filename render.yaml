@@ -3,7 +3,7 @@ services:
     name: edi-parser
     runtime: ruby
     rootDir: web
-    buildCommand: bundle install
+    buildCommand: bundle config set --local path 'vendor/bundle' && bundle install
     startCommand: bundle exec puma -C config/puma.rb
     envVars:
       - key: RACK_ENV
