@@ -142,6 +142,7 @@ module EdiScanner
       return hash unless hash.is_a?(Hash)
 
       hash.transform_keys { |k| k.is_a?(String) ? k.to_sym : k }
+          .transform_values { |v| symbolize_keys(v) }
     end
   end
 end

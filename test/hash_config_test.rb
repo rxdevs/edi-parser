@@ -56,6 +56,27 @@ class HashConfigTest < Minitest::Test
     assert_equal :sku, definition.fields[0].name
   end
 
+  def test_from_hash_with_nested_string_keys
+    definition = EdiScanner::Definition.new
+    definition.from_hash(
+      'fields' => {
+        'price' => {
+          'segment' => 'CTP',
+          'index' => 3,
+          'qualifier' => {
+            'index' => 2,
+            'value' => 'INV'
+          }
+        }
+      }
+    )
+
+    field = definition.fields.first
+    assert_equal :price, field.name
+    assert_equal 'CTP', field.segment
+    assert_equal({ index: 2, value: 'INV' }, field.qualifier)
+  end
+
   def test_from_hash_inside_dsl_block
     result = EdiScanner.parse(fixture_path('standard_832.edi')) do |config|
       # Load base config from hash
