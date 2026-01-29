@@ -90,9 +90,9 @@ class EngineTest < Minitest::Test
 
     result = EdiScanner.parse(path) do |config|
       config.add_field :active, segment: 'REF', index: 2,
-                       qualifier: { index: 1, value: 'XX' },
-                       required: true,
-                       transform: ->(v) { v == 'Y' }
+                                qualifier: { index: 1, value: 'XX' },
+                                required: true,
+                                transform: ->(v) { v == 'Y' }
     end
 
     item = result.items[0]
