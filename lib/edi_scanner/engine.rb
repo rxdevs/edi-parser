@@ -46,6 +46,7 @@ module EdiScanner
       current_item = nil
       current_errors = []
       collect_buffers = {} # For fields with collect: true
+      missing_value_candidates = {} # field_name => { line_number:, raw_segment:, segment_type: }
       line_number = 0
       seen_skus = @skip_duplicates ? {} : nil
 
@@ -62,7 +63,7 @@ module EdiScanner
         if segment_id == @definition.item_segment
           # Emit previous item if exists
           if current_item
-            finalize_item(current_item, current_errors, collect_buffers)
+            finalize_item(current_item, current_errors, collect_buffers, missing_value_candidates)
 
             yield current_item if should_emit_item?(current_item, seen_skus)
           end
@@ -71,6 +72,7 @@ module EdiScanner
           current_item = {}
           current_errors = []
           collect_buffers = initialize_collect_buffers
+          missing_value_candidates = {}
         end
 
         # Skip if no current item (haven't seen first LIN yet)
@@ -79,14 +81,14 @@ module EdiScanner
         # Extract fields for this segment type (O(1) lookup)
         extract_fields_from_segment(
           segment_id, elements, segment, line_number,
-          current_item, current_errors, collect_buffers
+          current_item, collect_buffers, missing_value_candidates
         )
       end
 
       # Emit final item
       return unless current_item
 
-      finalize_item(current_item, current_errors, collect_buffers)
+      finalize_item(current_item, current_errors, collect_buffers, missing_value_candidates)
       yield current_item if should_emit_item?(current_item, seen_skus)
     end
 
@@ -103,7 +105,7 @@ module EdiScanner
     end
 
     def extract_fields_from_segment(segment_id, elements, raw_segment, line_number,
-                                    current_item, current_errors, collect_buffers)
+                                    current_item, collect_buffers, missing_value_candidates)
       fields = @definition.fields_for_segment(segment_id)
       return if fields.empty?
 
@@ -116,36 +118,31 @@ module EdiScanner
 
         if value.nil? || (value.respond_to?(:empty?) && value.empty?)
           handle_missing_value(field, raw_segment, line_number, segment_id,
-                               current_item, current_errors)
+                               current_item, missing_value_candidates)
         elsif field.collect
           # Accumulate for collect mode
           collect_buffers[field.name] ||= []
           collect_buffers[field.name] << value
         else
           # Immediate assignment (first value wins for non-collect fields)
-          current_item[field.name] ||= value
+          current_item[field.name] = value unless current_item.key?(field.name)
         end
+
+        missing_value_candidates.delete(field.name) if !value.nil? && !(value.respond_to?(:empty?) && value.empty?)
       end
     end
 
     def handle_missing_value(field, raw_segment, line_number, segment_id,
-                             current_item, current_errors)
-      if field.required && !current_item.key?(field.name)
-        error = ParseError.new(
-          field_name: field.name,
-          error_type: :missing_value,
-          message: "Required field '#{field.name}' not found in #{segment_id} segment",
-          line_number: line_number,
-          raw_segment: raw_segment,
-          segment_type: segment_id
-        )
-        current_errors << error
-      end
-
-      # Apply default if field not yet set
+                             current_item, missing_value_candidates)
+      return unless field.required
       return if current_item.key?(field.name)
 
-      current_item[field.name] = field.default unless field.default.nil?
+      # Defer missing_value error until item finalization; track first occurrence.
+      missing_value_candidates[field.name] ||= {
+        line_number: line_number,
+        raw_segment: raw_segment,
+        segment_type: segment_id
+      }
     end
 
     def initialize_collect_buffers
@@ -156,33 +153,55 @@ module EdiScanner
       buffers
     end
 
-    def finalize_item(item, errors, collect_buffers)
-      # Apply collected values
+    def finalize_item(item, errors, collect_buffers, missing_value_candidates)
+      apply_collected_values(item, collect_buffers)
+      apply_defaults_and_check_required(item, errors, missing_value_candidates)
+      item[:_errors] = errors if errors.any?
+    end
+
+    def apply_collected_values(item, collect_buffers)
       collect_buffers.each do |name, values|
         item[name] = values
       end
+    end
 
-      # Process all fields: apply defaults and check required
+    def apply_defaults_and_check_required(item, errors, missing_value_candidates)
       @definition.fields.each do |field|
         next if item.key?(field.name)
 
-        # Apply default for any field that has one
+        missing_info = field.required ? missing_value_candidates[field.name] : nil
+
         if !field.default.nil?
+          errors << build_missing_value_error(field, missing_info) if missing_info
           item[field.name] = field.default
         elsif field.required
-          # Generate error for required fields without defaults
-          error = ParseError.new(
-            field_name: field.name,
-            error_type: :missing_segment,
-            message: "Required field '#{field.name}' (#{field.segment}) not found",
-            segment_type: field.segment
-          )
-          errors << error
+          errors << build_field_error(field, missing_info)
         end
       end
+    end
 
-      # Attach errors to item
-      item[:_errors] = errors if errors.any?
+    def build_field_error(field, missing_info)
+      missing_info ? build_missing_value_error(field, missing_info) : build_missing_segment_error(field)
+    end
+
+    def build_missing_value_error(field, info)
+      ParseError.new(
+        field_name: field.name,
+        error_type: :missing_value,
+        message: "Required field '#{field.name}' not found in #{info[:segment_type]} segment",
+        line_number: info[:line_number],
+        raw_segment: info[:raw_segment],
+        segment_type: info[:segment_type]
+      )
+    end
+
+    def build_missing_segment_error(field)
+      ParseError.new(
+        field_name: field.name,
+        error_type: :missing_segment,
+        message: "Required field '#{field.name}' (#{field.segment}) not found",
+        segment_type: field.segment
+      )
     end
 
     def should_emit_item?(item, seen_skus)

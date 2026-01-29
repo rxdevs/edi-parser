@@ -77,6 +77,31 @@ class EngineTest < Minitest::Test
     assert_equal :missing_segment, item3[:_errors][0].error_type
   end
 
+  def test_false_transform_value_is_preserved
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*VC*SKU001~
+      REF*XX*~
+      REF*XX*N~
+      SE*5*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path) do |config|
+      config.add_field :active, segment: 'REF', index: 2,
+                       qualifier: { index: 1, value: 'XX' },
+                       required: true,
+                       transform: ->(v) { v == 'Y' }
+    end
+
+    item = result.items[0]
+    assert_equal false, item[:active]
+    assert result.success?
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
   def test_default_value_applied
     result = EdiScanner.parse(fixture_path('missing_fields.edi')) do |config|
       config.add_field :sku, segment: 'LIN', after_qualifier: 'VC'
