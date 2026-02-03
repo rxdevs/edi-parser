@@ -147,6 +147,72 @@ class MetadataExtractorTest < Minitest::Test
     File.unlink(file_path) if file_path && File.exist?(file_path)
   end
 
+  def test_scan_through_item_allows_rules_after_lin
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      BCT*PC~
+      LIN*1*VC*SKU001~
+      N1*BY*BUYER*91*AFTER_LIN~
+    EDI
+
+    file_path = create_temp_edi_file(content)
+    metadata = EdiScanner::MetadataExtractor.extract(
+      file_path,
+      { buyer_id: { segment: 'N1', index: 4, qualifier: { index: 1, value: 'BY' } } },
+      scan_through_item: true,
+      max_items: 1
+    )
+
+    assert_equal 'AFTER_LIN', metadata[:buyer_id]
+  ensure
+    File.unlink(file_path) if file_path && File.exist?(file_path)
+  end
+
+  def test_scan_through_item_allows_pid_custom_rule
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      BCT*PC~
+      LIN*1*VC*SKU001~
+      PID*F*RX****RX_NAME~
+    EDI
+
+    file_path = create_temp_edi_file(content)
+    metadata = EdiScanner::MetadataExtractor.extract(
+      file_path,
+      { catalog_type: { segment: 'PID', index: 2 } },
+      scan_through_item: true,
+      max_items: 1
+    )
+
+    assert_equal 'RX', metadata[:catalog_type]
+  ensure
+    File.unlink(file_path) if file_path && File.exist?(file_path)
+  end
+
+  def test_scan_through_item_allows_pid_after_qualifier_rule
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      BCT*PC~
+      LIN*1*VC*SKU001~
+      PID*F*RX****RX_NAME~
+    EDI
+
+    file_path = create_temp_edi_file(content)
+    metadata = EdiScanner::MetadataExtractor.extract(
+      file_path,
+      { catalog_type: { segment: 'PID', after_qualifier: 'F' } },
+      scan_through_item: true,
+      max_items: 1
+    )
+
+    assert_equal 'RX', metadata[:catalog_type]
+  ensure
+    File.unlink(file_path) if file_path && File.exist?(file_path)
+  end
+
   def test_custom_item_segment
     content = <<~EDI
       ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~

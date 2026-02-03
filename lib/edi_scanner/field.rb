@@ -15,6 +15,10 @@ module EdiScanner
   # Date parsing:
   #    Field.new(:exp_date, segment: "DTM", index: 2, date_format: :CCYYMMDD)
   #
+  # Validation:
+  #    Field.new(:price, segment: "CTP", index: 3,
+  #      validate: ->(raw) { raw.match?(/\A\d+(\.\d+)?\z/) || "Invalid price: #{raw}" })
+  #
   class Field
     # Supported date formats for EDI
     DATE_FORMATS = {
@@ -28,7 +32,10 @@ module EdiScanner
     }.freeze
 
     attr_reader :name, :segment, :index, :after_qualifier, :qualifier,
-                :transform, :default, :required, :collect, :date_format
+                :transform, :default, :required, :collect, :date_format,
+                :validate, :error_on_blank
+
+    ExtractResult = Data.define(:value, :raw_value, :status)
 
     # @param name [Symbol] Field name in output hash
     # @param segment [String] Segment ID to match (e.g., "LIN", "CTP")
@@ -40,10 +47,12 @@ module EdiScanner
     # @param required [Boolean] Generate error if missing
     # @param collect [Boolean] Collect all matching values into array
     # @param date_format [Symbol, String] Parse as date (:CCYYMMDD, :YYMMDD, or strptime format)
+    # @param validate [Proc] Optional validator for raw value; return true/nil for valid, false/String for invalid
+    # @param error_on_blank [Boolean] Emit error when qualifier/index is present but value blank (even if not required)
     #
     def initialize(name, segment:, index: nil, after_qualifier: nil, qualifier: nil,
                    transform: nil, default: nil, required: false, collect: false,
-                   date_format: nil)
+                   date_format: nil, validate: nil, error_on_blank: false)
       @name = name.to_sym
       @segment = segment.to_s
       @index = index
@@ -54,6 +63,8 @@ module EdiScanner
       @required = required
       @collect = collect
       @date_format = date_format
+      @validate = validate
+      @error_on_blank = error_on_blank
 
       validate!
     end
@@ -81,7 +92,17 @@ module EdiScanner
       return false if qual_index.nil? || qual_value.nil?
       return false if elements.length <= qual_index
 
-      elements[qual_index] == qual_value
+      actual = elements[qual_index]
+      return false if actual.nil?
+
+      case qual_value
+      when Array
+        qual_value.include?(actual)
+      when Regexp
+        actual.match?(qual_value)
+      else
+        actual == qual_value
+      end
     end
 
     # Extract value from segment elements
@@ -89,19 +110,26 @@ module EdiScanner
     # @return [Object, nil] Extracted value or nil
     #
     def extract(elements)
-      raw_value = if index_mode?
-                    extract_by_index(elements)
-                  else
-                    extract_by_qualifier(elements)
-                  end
+      result = extract_with_context(elements)
+      result.value
+    end
 
-      return nil if raw_value.nil? || raw_value.empty?
+    def extract_with_context(elements)
+      raw_value, status = if index_mode?
+                            extract_by_index_with_context(elements)
+                          else
+                            extract_by_qualifier_with_context(elements)
+                          end
+
+      return ExtractResult.new(value: nil, raw_value: raw_value, status: status) if raw_value.nil? || raw_value.empty?
 
       # Apply date parsing first (if configured)
       value = @date_format ? parse_date(raw_value) : raw_value
 
       # Then apply custom transform
-      apply_transform(value, elements)
+      value = apply_transform(value, elements)
+
+      ExtractResult.new(value: value, raw_value: raw_value, status: :ok)
     end
 
     def to_h
@@ -114,8 +142,26 @@ module EdiScanner
         default: @default,
         required: @required,
         collect: @collect,
-        date_format: @date_format
+        date_format: @date_format,
+        error_on_blank: @error_on_blank
       }
+    end
+
+    def validate_raw(raw_value, elements)
+      return nil if @validate.nil?
+
+      result = case @validate.arity
+               when 1
+                 @validate.call(raw_value)
+               when 2
+                 @validate.call(raw_value, elements)
+               else
+                 @validate.call(raw_value, elements, self)
+               end
+
+      return nil if result == true || result.nil?
+
+      result.is_a?(String) ? result : 'Validation failed'
     end
 
     private
@@ -155,6 +201,28 @@ module EdiScanner
       return nil if next_index >= elements.length
 
       elements[next_index]
+    end
+
+    def extract_by_index_with_context(elements)
+      return [nil, :index_out_of_range] if @index >= elements.length
+
+      value = elements[@index]
+      return [value, :blank] if value.nil? || value.empty?
+
+      [value, :ok]
+    end
+
+    def extract_by_qualifier_with_context(elements)
+      qual_index = elements.index(@after_qualifier)
+      return [nil, :qualifier_not_found] if qual_index.nil?
+
+      next_index = qual_index + 1
+      return [nil, :blank] if next_index >= elements.length
+
+      value = elements[next_index]
+      return [value, :blank] if value.nil? || value.empty?
+
+      [value, :ok]
     end
 
     def apply_transform(value, elements)

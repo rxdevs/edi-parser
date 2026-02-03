@@ -25,6 +25,11 @@ module EdiScanner
     # @option options [String] :item_segment Override item boundary segment (default: "LIN")
     # @option options [Boolean] :skip_detection Skip ISA header detection
     # @option options [Boolean] :skip_duplicates Skip items with duplicate SKUs (requires :sku field)
+    # @option options [Boolean] :fail_fast_required Fail fast on missing required fields
+    # @option options [Symbol] :fail_fast_required_scope Scope for fail_fast_required (:all or :item_segment)
+    # @option options [Array<Symbol>] :fail_fast_fields Fail fast when these fields are missing
+    # @option options [Boolean] :enhance_items Add parsing_status/parsing_errors metadata to each item
+    # @option options [Boolean] :enhance_errors_as_hash Format parsing_errors as hashes (default: true)
     # @option options [String] :encoding File encoding (default: "UTF-8")
     # @option options [Hash] :config Hash-based configuration (alternative to block)
     # @yield [Definition] Configuration block for defining fields (can be combined with hash config)
@@ -120,6 +125,9 @@ module EdiScanner
     # @param options [Hash] Extraction options
     # @option options [String] :item_segment Override item boundary segment (default: "LIN")
     # @option options [String] :encoding File encoding (default: "UTF-8")
+    # @option options [Boolean] :scan_through_item Continue scanning after first item segment
+    # @option options [Integer] :max_items Stop after scanning this many item segments (default: 1 if scan_through_item)
+    # @option options [Integer] :max_segments Stop after scanning this many segments
     # @return [Hash] Extracted metadata
     #
     # @example Simple usage - built-in metadata only

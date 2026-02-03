@@ -169,4 +169,284 @@ class EngineTest < Minitest::Test
     assert_kind_of Enumerator, enumerator
     assert_equal 3, enumerator.count
   end
+
+  def test_validation_error_for_invalid_price
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*VC*SKU001~
+      CTP*ZZ*INV*ABC~
+      SE*4*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+      config.add_field :price,
+                       segment: 'CTP',
+                       index: 3,
+                       qualifier: { index: 2, value: 'INV' },
+                       validate: ->(raw) { raw.match?(/\A\d+(\.\d+)?\z/) || "Invalid price format: '#{raw}'" },
+                       transform: ->(v) { v.to_f }
+    end
+
+    item = result.items[0]
+    assert_nil item[:price]
+    assert item[:_errors]
+    assert_equal :invalid_format, item[:_errors][0].error_type
+    assert_match(/Invalid price format/, item[:_errors][0].message)
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_optional_field_blank_value_emits_error_when_enabled
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*ND**VC*SKU001~
+      SE*3*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC'
+      config.add_field :ndc, segment: 'LIN', after_qualifier: 'ND', error_on_blank: true
+    end
+
+    item = result.items[0]
+    assert_nil item[:ndc]
+    assert item[:_errors]
+    assert_equal :missing_value, item[:_errors][0].error_type
+    assert_equal :ndc, item[:_errors][0].field_name
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_required_after_qualifier_missing_reports_qualifier_not_found
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*UP*012345678901~
+      SE*3*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+    end
+
+    item = result.items[0]
+    assert item[:_errors]
+    assert_equal :qualifier_not_found, item[:_errors][0].error_type
+    assert_equal "Qualifier 'VC' not found in LIN segment", item[:_errors][0].message
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_required_value_blank_reports_missing_value
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*VC*~
+      SE*3*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+    end
+
+    item = result.items[0]
+    error = item[:_errors].find { |e| e.field_name == :sku }
+    assert_equal 1, item[:_errors].length
+    assert_equal :missing_value, error.error_type
+    assert_equal "Required field 'sku' not found in LIN segment", error.message
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_fail_fast_skips_remaining_segments_for_item
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*UP*012345678901~
+      PID*F****SHOULD_NOT_PARSE~
+      LIN*2*VC*SKU002~
+      PID*F****NAME_TWO~
+      SE*6*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path, fail_fast_fields: [:sku]) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+      config.add_field :name, segment: 'PID', index: 5
+    end
+
+    item1 = result.items[0]
+    item2 = result.items[1]
+    assert_nil item1[:name]
+    assert_equal 'NAME_TWO', item2[:name]
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_fail_fast_required_scope_item_segment_only
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*VC*SKU001~
+      PID*F****~
+      PO4*1*10*EA~
+      SE*5*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path, fail_fast_required: true, fail_fast_required_scope: :item_segment) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+      config.add_field :name, segment: 'PID', index: 5, required: true
+      config.add_field :pack_size, segment: 'PO4', index: 2
+    end
+
+    item = result.items[0]
+    assert_equal '10', item[:pack_size]
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_fail_fast_does_not_trigger_when_field_already_set
+    # Regression: a later blank segment for a fail_fast field should not abort
+    # if the field was already set by an earlier segment.
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*VC*SKU001*ND*12345~
+      PID*F****ASPIRIN~
+      CTP*ZZ*INV*5.99~
+      CTP*ZZ*NET*~
+      SE*5*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path, fail_fast_fields: [:price]) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+      config.add_field :name, segment: 'PID', index: 5
+      config.add_field :price, segment: 'CTP', index: 3,
+                               qualifier: { index: 2, value: %w[INV NET] },
+                               transform: ->(v) { v.to_f },
+                               required: true
+    end
+
+    assert_equal 1, result.items.count
+    item = result.items[0]
+    assert_equal 'SKU001', item[:sku]
+    assert_equal 'ASPIRIN', item[:name]
+    assert_equal 5.99, item[:price]
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_validation_error_does_not_produce_duplicate_missing_error
+    # Regression: a required field with a validation error should not also
+    # get a :missing_segment error at finalize time.
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*VC*SKU001~
+      CTP*ZZ*INV*ABC~
+      SE*4*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+      config.add_field :price, segment: 'CTP', index: 3,
+                               qualifier: { index: 2, value: 'INV' },
+                               validate: ->(raw) { raw.match?(/\A\d+(\.\d+)?\z/) || "Invalid price: #{raw}" },
+                               transform: ->(v) { v.to_f },
+                               required: true
+    end
+
+    item = result.items[0]
+    assert_nil item[:price]
+    errors = item[:_errors]
+    price_errors = errors.select { |e| e.field_name == :price }
+    assert_equal 1, price_errors.count, "Expected exactly 1 price error, got: #{price_errors.map(&:error_type)}"
+    assert_equal :invalid_format, price_errors[0].error_type
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_missing_segment_error_includes_line_number
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*VC*SKU001~
+      PO4*1*10*EA~
+      SE*4*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+      config.add_field :name, segment: 'PID', index: 5, required: true
+    end
+
+    item = result.items[0]
+    error = item[:_errors].find { |e| e.field_name == :name }
+    refute_nil error.line_number
+    assert_equal 3, error.line_number
+    assert_match(/LIN/, error.raw_segment)
+    assert_equal "Required field 'name' (PID) not found", error.message
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_qualifier_not_found_includes_line_number
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*VC*SKU001~
+      CTP*ZZ*INV*5.99~
+      SE*4*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+      config.add_field :price, segment: 'CTP', index: 3,
+                               qualifier: { index: 2, value: 'NET' },
+                               required: true
+    end
+
+    item = result.items[0]
+    error = item[:_errors].find { |e| e.field_name == :price }
+    refute_nil error.line_number
+    assert_equal :qualifier_not_found, error.error_type
+    assert_equal 4, error.line_number
+    assert_match(/CTP/, error.raw_segment)
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_enhance_items_adds_status_and_errors
+    content = <<~EDI
+      ISA*00*          *00*          *ZZ*SENDER         *ZZ*RECEIVER       *231013*1200*U*00401*000000001*0*P*>~
+      ST*832*0001~
+      LIN*1*UP*012345678901~
+      SE*3*0001~
+    EDI
+    path = create_temp_edi_file(content)
+
+    result = EdiScanner.parse(path, enhance_items: true) do |config|
+      config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+    end
+
+    item = result.items[0]
+    assert_equal :failed, item[:parsing_status]
+    assert item[:has_errors]
+    assert_equal [:sku], item[:required_fields_missing]
+    assert_equal :qualifier_not_found, item[:parsing_errors][0][:type]
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
 end

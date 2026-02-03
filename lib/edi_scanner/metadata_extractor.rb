@@ -51,6 +51,10 @@ module EdiScanner
       # @param options [Hash] Extraction options
       # @option options [String] :item_segment Override item boundary segment (default: "LIN")
       # @option options [String] :encoding File encoding (default: "UTF-8")
+      # @option options [Boolean] :scan_through_item Continue scanning after first item segment
+      # @option options [Integer] :max_items Stop after scanning this many item segments
+      #   (default: 1 if scan_through_item)
+      # @option options [Integer] :max_segments Stop after scanning this many segments
       # @return [Hash] Extracted metadata
       #
       def extract(file_path, custom_rules = {}, options = {})
@@ -64,6 +68,13 @@ module EdiScanner
       @options = options
       @item_segment = options[:item_segment] || DEFAULT_ITEM_SEGMENT
       @encoding = options[:encoding] || Defaults::ENCODING
+      @scan_through_item = options[:scan_through_item] || false
+      @max_segments = options[:max_segments]
+      @max_items = if options.key?(:max_items)
+                     options[:max_items]
+                   elsif @scan_through_item
+                     1
+                   end
 
       # Detect separators
       detected = Sniffer.detect(file_path)
@@ -75,6 +86,9 @@ module EdiScanner
       @metadata = initialize_metadata
       @pending_custom = @custom_rules.keys.dup
 
+      segment_count = 0
+      items_seen = 0
+
       File.foreach(@file_path, @segment_separator, encoding: @encoding) do |raw_segment|
         segment = clean_segment(raw_segment)
         next if segment.empty?
@@ -83,8 +97,13 @@ module EdiScanner
         segment_id = elements[0]
         next if segment_id.nil? || segment_id.empty?
 
-        # Stop at item segment - we've passed header metadata
-        break if segment_id == @item_segment
+        segment_count += 1
+
+        if segment_id == @item_segment
+          items_seen += 1
+          break unless @scan_through_item
+          break if @max_items && items_seen > @max_items
+        end
 
         # Extract built-in metadata
         extract_builtin(segment_id, elements)
@@ -94,6 +113,8 @@ module EdiScanner
 
         # Early termination if all metadata found
         break if all_metadata_found?
+
+        break if @max_segments && segment_count >= @max_segments
       end
 
       @metadata
@@ -183,7 +204,18 @@ module EdiScanner
       if rule[:qualifier]
         qual_index = rule[:qualifier][:index]
         qual_value = rule[:qualifier][:value]
-        return nil unless elements[qual_index] == qual_value
+        actual = elements[qual_index]
+        return nil if actual.nil?
+
+        matches = case qual_value
+                  when Array
+                    qual_value.include?(actual)
+                  when Regexp
+                    actual.match?(qual_value)
+                  else
+                    actual == qual_value
+                  end
+        return nil unless matches
       end
 
       # Extract by index or after_qualifier

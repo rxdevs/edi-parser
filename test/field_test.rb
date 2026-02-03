@@ -35,6 +35,32 @@ class FieldTest < Minitest::Test
     assert_equal '10.50', field.extract(inv_elements)
   end
 
+  def test_qualifier_filter_with_array
+    field = EdiScanner::Field.new(:price,
+                                  segment: 'CTP',
+                                  index: 3,
+                                  qualifier: { index: 2, value: %w[INV NET] })
+
+    inv_elements = ['CTP', '', 'INV', '10.50']
+    msr_elements = ['CTP', '', 'MSR', '15.00']
+
+    assert field.matches_qualifier?(inv_elements)
+    refute field.matches_qualifier?(msr_elements)
+  end
+
+  def test_qualifier_filter_with_regexp
+    field = EdiScanner::Field.new(:price,
+                                  segment: 'CTP',
+                                  index: 3,
+                                  qualifier: { index: 2, value: /IN/ })
+
+    inv_elements = ['CTP', '', 'INV', '10.50']
+    msr_elements = ['CTP', '', 'MSR', '15.00']
+
+    assert field.matches_qualifier?(inv_elements)
+    refute field.matches_qualifier?(msr_elements)
+  end
+
   def test_transform_single_arg
     field = EdiScanner::Field.new(:price,
                                   segment: 'CTP',
