@@ -87,7 +87,7 @@
   <!-- Quick Reference -->
   <div class="mt-8 bg-white rounded-lg shadow-sm border p-6">
     <h3 class="text-lg font-semibold text-gray-800 mb-4">EDI 832 Quick Reference</h3>
-    <div class="grid md:grid-cols-2 gap-6 text-sm">
+    <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6 text-sm">
       <div>
         <h4 class="font-medium text-gray-700 mb-2">Common LIN Qualifiers</h4>
         <ul class="space-y-1 text-gray-600">
@@ -107,6 +107,40 @@
           <li><code class="bg-gray-100 px-1 rounded">WAC</code> - Wholesale Acquisition Cost</li>
           <li><code class="bg-gray-100 px-1 rounded">MSR</code> - MSRP</li>
         </ul>
+      </div>
+      <div>
+        <h4 class="font-medium text-green-700 mb-2">Primary Parser Fields</h4>
+        <ul class="space-y-1 text-gray-600">
+          <li><code class="bg-green-100 px-1 rounded">REF*ACC</code> - Stock Status</li>
+          <li class="text-xs pl-4 text-gray-500">00 = active, 07 = inactive</li>
+          <li><code class="bg-green-100 px-1 rounded">PID*12</code> - Product Type</li>
+          <li class="text-xs pl-4 text-gray-500">B = brand, G = generic</li>
+          <li><code class="bg-green-100 px-1 rounded">PID*RX/OTC</code> - Product Name</li>
+          <li class="text-xs pl-4 text-gray-500">Conditional name extraction</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Parser Type Differences -->
+    <div class="mt-6 pt-4 border-t border-gray-200">
+      <h4 class="font-medium text-gray-700 mb-3">Parser Type Differences</h4>
+      <div class="grid md:grid-cols-2 gap-4 text-sm">
+        <div class="p-3 bg-gray-50 rounded-lg">
+          <h5 class="font-medium text-gray-700 mb-1">Secondary (Default)</h5>
+          <ul class="text-gray-600 space-y-1">
+            <li>Stock quantity from <code class="bg-gray-100 px-1 rounded">N9*ZZ</code></li>
+            <li>Simple PID name extraction (index 5)</li>
+            <li>For files with stock quantity values</li>
+          </ul>
+        </div>
+        <div class="p-3 bg-green-50 rounded-lg">
+          <h5 class="font-medium text-green-700 mb-1">Primary</h5>
+          <ul class="text-gray-600 space-y-1">
+            <li>Stock status from <code class="bg-green-100 px-1 rounded">REF*ACC</code></li>
+            <li>Product type from <code class="bg-green-100 px-1 rounded">PID*12</code></li>
+            <li>Conditional PID name (RX/OTC or type S)</li>
+          </ul>
+        </div>
       </div>
     </div>
   </div>

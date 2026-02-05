@@ -151,6 +151,45 @@ metadata = EdiScanner.extract_metadata('file.edi', {
 
 Metadata extraction stops at the first item segment (LIN) for efficiency.
 
+### Optional Behaviors (Opt-in)
+
+These options are **off by default** to keep the gem vendor-agnostic. Use them only if your application needs the extra behavior.
+
+```ruby
+# Field-level validation (raw value, before transform)
+config.add_field :price, segment: 'CTP', index: 3,
+                 qualifier: { index: 2, value: 'INV' },
+                 validate: ->(raw) { raw.match?(/\A\d+(\.\d+)?\z/) || "Invalid price: #{raw}" }
+
+# Emit error for blank values even if field is optional
+config.add_field :ndc, segment: 'LIN', after_qualifier: 'ND', error_on_blank: true
+
+# Stop parsing an item when a critical field is missing
+result = EdiScanner.parse('file.edi', fail_fast_fields: [:sku]) do |config|
+  config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+end
+
+# Fail-fast on required fields, scoped to item boundary only
+result = EdiScanner.parse('file.edi',
+                          fail_fast_required: true,
+                          fail_fast_required_scope: :item_segment) do |config|
+  config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+  config.add_field :name, segment: 'PID', index: 5, required: true
+end
+
+# Add parsing status metadata to items (application-friendly output)
+result = EdiScanner.parse('file.edi', enhance_items: true) do |config|
+  config.add_field :sku, segment: 'LIN', after_qualifier: 'VC', required: true
+end
+
+# Scan metadata past the first LIN (for vendor-specific header fields after item start)
+metadata = EdiScanner.extract_metadata('file.edi', {
+  catalog_type: { segment: 'PID', index: 2 }
+}, scan_through_item: true, max_items: 1)
+```
+
+By default, items contain extracted fields plus `:_errors` when present; consumers can shape results as needed.
+
 ## EDI 832 Segments Reference
 
 | Segment | Description | Common Fields |
