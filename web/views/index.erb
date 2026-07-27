@@ -5,6 +5,7 @@
       <div class="border-b flex">
         <button type="button" class="tab-btn active" data-tab="auto-detect">Auto-Detect</button>
         <button type="button" class="tab-btn" data-tab="custom-config">Custom Config</button>
+        <button type="button" class="tab-btn" data-tab="import-config">Import Config (JSON)</button>
       </div>
 
       <!-- Auto-Detect Tab -->
@@ -78,6 +79,54 @@
             class="w-full bg-blue-600 text-white py-2 px-4 rounded-lg font-medium
                    hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
             Parse File
+          </button>
+        </form>
+      </div>
+
+      <!-- Import Config (JSON) Tab -->
+      <div id="import-config" class="tab-content p-6">
+        <div class="mb-6">
+          <h2 class="text-lg font-semibold text-gray-800 mb-2">Import Config (JSON)</h2>
+          <p class="text-gray-600 text-sm">
+            Paste a vendor's production parser config (the admin's <strong>Copy-as-JSON</strong> output)
+            to replay a downloaded 832 with the exact same field and metadata rules. Unlike Custom Config,
+            this applies the full pasted config as-is &mdash; including
+            <code class="bg-gray-100 px-1 rounded">metadata_rules</code> that drive
+            <code class="bg-gray-100 px-1 rounded">external_customer_id</code>,
+            <code class="bg-gray-100 px-1 rounded">catalog_type</code>, and
+            <code class="bg-gray-100 px-1 rounded">transaction_set_purpose_code</code>.
+          </p>
+        </div>
+
+        <form action="/import" method="post" enctype="multipart/form-data">
+          <!-- File Upload -->
+          <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-2">EDI File</label>
+            <input type="file" name="file" accept=".edi,.832,.txt" required
+              class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4
+                     file:rounded-md file:border-0 file:text-sm file:font-medium
+                     file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100
+                     border border-gray-300 rounded-lg cursor-pointer">
+          </div>
+
+          <!-- Config JSON -->
+          <div class="mb-6">
+            <label class="block text-sm font-medium text-gray-700 mb-2">Config JSON</label>
+            <textarea name="config_json" required rows="12"
+              placeholder='{&#10;  "element_separator": "*",&#10;  "item_segment": "LIN",&#10;  "fields": { "sku": { "segment": "LIN", "after_qualifier": "VC", "required": true } },&#10;  "metadata_rules": { "external_customer_id": { "segment": "N1", "index": 4, "qualifier": { "index": 1, "value": "BY" } } }&#10;}'
+              class="block w-full text-sm font-mono text-gray-800 border border-gray-300 rounded-lg p-3
+                     focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>
+            <p class="text-xs text-gray-500 mt-1">
+              Paste the vendor's <code class="bg-gray-100 px-1 rounded">edi_scanner_config</code> object.
+              Ruby transforms appear as <code class="bg-gray-100 px-1 rounded">"__ruby_transform__"</code>
+              markers &mdash; they are stripped automatically (never executed), and unknown keys are ignored.
+            </p>
+          </div>
+
+          <button type="submit"
+            class="w-full bg-blue-600 text-white py-2 px-4 rounded-lg font-medium
+                   hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2">
+            Import &amp; Parse
           </button>
         </form>
       </div>

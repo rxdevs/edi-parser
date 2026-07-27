@@ -4,9 +4,13 @@ require 'roda'
 require 'edi_scanner'
 require 'json'
 require 'securerandom'
+require_relative 'config_import'
 
 class EdiDebugApp < Roda
-  plugin :render, engine: 'erb', views: 'views'
+  # Absolute views path so templates resolve regardless of the process CWD
+  # (Roda expands this at configure time; a relative 'views' only works when the
+  # app is started from web/).
+  plugin :render, engine: 'erb', views: File.expand_path('views', __dir__)
   plugin :public
   plugin :flash
   plugin :sessions, secret: ENV.fetch('SESSION_SECRET') { SecureRandom.hex(32) }
@@ -80,6 +84,58 @@ class EdiDebugApp < Roda
           metadata: metadata,
           config: config,
           mode: 'explicit',
+          filename: file[:filename]
+        }
+      rescue StandardError => e
+        flash['error'] = "Error parsing file: #{e.message}"
+        r.redirect '/'
+      end
+    end
+
+    # Import config mode (paste a vendor's production edi_scanner_config as JSON)
+    #
+    # Unlike /parse (which reconstructs a config from form fields), this path applies
+    # the *full* pasted config verbatim and — critically — drives metadata extraction
+    # from the pasted metadata_rules, so external_customer_id / catalog_type /
+    # transaction_set_purpose_code reflect the vendor's real rules instead of the
+    # gem's built-in defaults.
+    #
+    # Flow:
+    #   1. Require uploaded file
+    #   2. ConfigImport.call(config_json) → [parse_config, metadata_rules]
+    #      (rescue ConfigImport::Error → flash + redirect; never a 500)
+    #   3. EdiScanner.parse(path, config: parse_config)
+    #      EdiScanner.extract_metadata(path, metadata_rules)  ← rules drive metadata
+    #   4. Render results view with mode: 'imported'
+    #
+    # NOTE: apply_primary_mappings! is intentionally NOT run here. The export carries
+    # no parser_type, and its Ruby-transform post-processing arrives as stripped
+    # markers; the pasted gem-config is authoritative and applied as-is.
+    r.post 'import' do
+      file = r.params['file']
+      unless file && file[:tempfile]
+        flash['error'] = 'Please upload an EDI file'
+        r.redirect '/'
+      end
+
+      begin
+        parse_config, metadata_rules = ConfigImport.call(r.params['config_json'])
+      rescue ConfigImport::Error => e
+        flash['error'] = e.message
+        r.redirect '/'
+      end
+
+      begin
+        result = EdiScanner.parse(file[:tempfile].path, config: parse_config)
+        analysis = EdiScanner.analyze(file[:tempfile].path)
+        metadata = EdiScanner.extract_metadata(file[:tempfile].path, metadata_rules)
+
+        view 'results', locals: {
+          result: result,
+          analysis: analysis,
+          metadata: metadata,
+          config: parse_config,
+          mode: 'imported',
           filename: file[:filename]
         }
       rescue StandardError => e

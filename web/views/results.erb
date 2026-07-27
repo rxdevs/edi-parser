@@ -6,7 +6,7 @@
       <p class="text-gray-600 text-sm mt-1">
         <span class="font-medium"><%= filename %></span>
         <span class="mx-2">|</span>
-        Mode: <span class="font-medium"><%= mode == 'auto' ? 'Auto-Detect' : 'Custom Config' %></span>
+        Mode: <span class="font-medium"><%= { 'auto' => 'Auto-Detect', 'explicit' => 'Custom Config', 'imported' => 'Import Config (JSON)' }.fetch(mode, 'Custom Config') %></span>
       </p>
     </div>
     <a href="/" class="px-4 py-2 text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50">
@@ -351,19 +351,15 @@
                 <% end %>
               </dd>
             </div>
-            <% if metadata[:catalog_type] %>
-              <div class="flex justify-between items-center">
-                <dt class="text-gray-600">Catalog Type</dt>
-                <dd class="font-mono text-gray-800">
-                  <code class="bg-gray-100 px-1.5 py-0.5 rounded"><%= metadata[:catalog_type] %></code>
-                </dd>
-              </div>
-            <% end %>
-            <% if metadata[:external_customer_id] %>
-              <div class="flex justify-between items-center">
-                <dt class="text-gray-600">External Customer ID</dt>
-                <dd class="font-mono text-gray-800">
-                  <code class="bg-gray-100 px-1.5 py-0.5 rounded"><%= metadata[:external_customer_id] %></code>
+            <%# Render every remaining metadata key generically so pasted metadata_rules %>
+            <%# (transaction_set_purpose_code, etc.) show up alongside the built-ins. %>
+            <% metadata.each do |meta_key, meta_value| %>
+              <% next if meta_key == :is_832 %>
+              <% next if meta_value.nil? || (meta_value.respond_to?(:empty?) && meta_value.empty?) %>
+              <div class="flex justify-between items-start gap-2">
+                <dt class="text-gray-600"><%= meta_key.to_s.split('_').map(&:capitalize).join(' ') %></dt>
+                <dd class="font-mono text-gray-800 text-right break-all">
+                  <code class="bg-gray-100 px-1.5 py-0.5 rounded"><%= meta_value %></code>
                 </dd>
               </div>
             <% end %>
