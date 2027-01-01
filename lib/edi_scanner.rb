@@ -10,10 +10,15 @@ require_relative 'edi_scanner/parse_error'
 require_relative 'edi_scanner/result'
 require_relative 'edi_scanner/engine'
 require_relative 'edi_scanner/metadata_extractor'
+require_relative 'edi_scanner/base/result'
+require_relative 'edi_scanner/base/envelope'
+require_relative 'edi_scanner/base/parser'
+require_relative 'edi_scanner/invoice_810'
 
 module EdiScanner
   class Error < StandardError; end
   class ConfigurationError < Error; end
+  class WrongDocumentTypeError < Error; end
 
   class << self
     # Parse an EDI file and return all items as an array
