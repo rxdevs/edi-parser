@@ -14,8 +14,16 @@ module EdiScanner
       DOCUMENT_TYPE = /\A\d{3}\z/
       INVALID_BYTE = "\uFFFD" # what Envelope puts in its place
 
-      def initialize
-        @defaults = self.class::DEFAULTS
+      # Send only the fields that differ from the defaults. Your rule replaces the whole default rule.
+      #
+      # @example A vendor that puts the customer account in N1*ST
+      #   EdiScanner::Invoice810.new(
+      #     header: { customer_account: { segment: 'N1', index: 4, qualifier: { index: 1, value: 'ST' } } }
+      #   )
+      # @raise [ConfigurationError] when a section, field or option is unknown, or a rule can't work
+      #
+      def initialize(**overrides)
+        @defaults = Overrides.apply(self.class::DEFAULTS, overrides)
       end
 
       # Reads the whole file and returns every document. For a large file, use each_document.
@@ -127,10 +135,11 @@ module EdiScanner
       def check_line_count(transaction, printed, actual, errors)
         return if printed.nil? || printed == actual
 
-        line_number = transaction.segments.find { |segment| segment.id == 'CTT' }.line_number
+        source = @defaults[:summary][:line_count][:segment]
+        line_number = transaction.segments.find { |segment| segment.id == source }.line_number
         errors << ParseError.new(
-          error_type: :line_count_mismatch, segment_type: 'CTT', line_number: line_number,
-          expected: printed, actual: actual, message: "CTT says #{printed}, read #{actual}"
+          error_type: :line_count_mismatch, segment_type: source, line_number: line_number,
+          expected: printed, actual: actual, message: "#{source} says #{printed}, read #{actual}"
         )
       end
 
@@ -150,7 +159,7 @@ module EdiScanner
 
       def find_text(rule, segment)
         conditions = [rule[:qualifier]].flatten.compact
-        return unless conditions.all? { |condition| segment[condition[:index]] == condition[:value] }
+        return unless conditions.all? { |condition| [condition[:value]].flatten.include?(segment[condition[:index]]) }
         return segment[rule[:index]] if rule[:index]
 
         found = codes(segment)
@@ -159,8 +168,10 @@ module EdiScanner
 
       # Every code and value in a segment, such as [["VN", "12345"], ["N4", "00000000001"]].
       # Starts where the pairs start, so a unit or a value is never mistaken for a code.
+      # In a segment that codes_start doesn't list, any value can be a code for the one after it.
       def codes(segment)
-        pairs = segment.elements.drop(@defaults[:codes_start].fetch(segment.id)).each_slice(2)
+        start = @defaults[:codes_start][segment.id]
+        pairs = start ? segment.elements.drop(start).each_slice(2) : segment.elements.each_cons(2)
         pairs.reject { |code, value| code.empty? || value.to_s.empty? }
       end
 
