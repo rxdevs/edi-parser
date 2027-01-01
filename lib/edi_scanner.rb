@@ -13,8 +13,7 @@ require_relative 'edi_scanner/metadata_extractor'
 require_relative 'edi_scanner/base/result'
 require_relative 'edi_scanner/base/envelope'
 require_relative 'edi_scanner/base/parser'
-require_relative 'edi_scanner/invoice_810/defaults'
-require_relative 'edi_scanner/invoice_810/parser'
+require_relative 'edi_scanner/invoice_810'
 
 module EdiScanner
   class Error < StandardError; end

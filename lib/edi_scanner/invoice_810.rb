@@ -1,7 +1,17 @@
 # frozen_string_literal: true
 
 module EdiScanner
-  module Invoice810
+  # EDI 810: a vendor's invoice. Returns one document per invoice.
+  #
+  # @example
+  #   result = EdiScanner::Invoice810.new.parse('invoice.edi')
+  #   result.documents.each do |invoice|
+  #     invoice.header[:invoice_number]
+  #     invoice.items.each { |item| item[:sku] }
+  #     invoice.summary[:total]
+  #   end
+  #
+  class Invoice810 < Base::Parser
     # Where each value is in a standard 810. To read one more field, add one line.
     DEFAULTS = {
       document_type: '810',
@@ -46,7 +56,10 @@ module EdiScanner
       tax: {
         type: { segment: 'TXI', index: 1 },
         amount: { segment: 'TXI', index: 2, type: :decimal } # dollars, unlike TDS and SAC
-      }
+      },
+
+      # Outside the lines, a charge or tax belongs to the whole invoice.
+      lists: { item: { charges: :charge, taxes: :tax }, summary: { charges: :charge, taxes: :tax } }
     }.freeze
   end
 end

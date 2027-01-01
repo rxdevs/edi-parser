@@ -5,8 +5,8 @@ require 'date'
 
 module EdiScanner
   module Base
-    # Shared by the document parsers: reads a file's documents and the fields in a segment.
-    # Each parser builds its own documents in build_document.
+    # Shared by every type except the 832: reads a file's documents and the fields in them.
+    # A type is a class with DEFAULTS, such as Invoice810. The rules are in AGENTS.md.
     class Parser
       DECIMAL = /\A[+-]?(\d+\.?\d*|\.\d+)\z/
       WHOLE_NUMBER = /\A[+-]?\d+\z/
@@ -14,8 +14,8 @@ module EdiScanner
       DOCUMENT_TYPE = /\A\d{3}\z/
       INVALID_BYTE = "\uFFFD" # what Envelope puts in its place
 
-      def initialize(defaults)
-        @defaults = defaults
+      def initialize
+        @defaults = self.class::DEFAULTS
       end
 
       # Reads the whole file and returns every document. For a large file, use each_document.
@@ -74,8 +74,64 @@ module EdiScanner
         )
       end
 
-      def blank_fields(section)
-        @defaults[section].transform_values { nil }
+      # Reads the header, the items and the summary. Only a type with more levels replaces this.
+      def build_document(transaction)
+        errors = transaction.errors
+        parts = { header: blank_section(:header), summary: blank_section(:summary) }
+        items = []
+        section = :header
+
+        transaction.segments.each do |segment|
+          section = next_section(segment, section)
+          if segment.id == @defaults[:item_segment]
+            parts[:item] = new_item(segment, items.size + 1, errors)
+            items << parts[:item]
+          end
+          read_fields(section, segment, parts[section], errors)
+          add_to_lists(section, segment, parts, errors)
+        end
+
+        check_line_count(transaction, parts[:summary][:line_count], items.size, errors)
+        Document.new(position: transaction.position, control_number: transaction.control_number,
+                     header: parts[:header], items: items, summary: parts[:summary], errors: errors)
+      end
+
+      def next_section(segment, section)
+        return :item if segment.id == @defaults[:item_segment]
+        return :summary if @defaults[:summary_segments].include?(segment.id)
+
+        section
+      end
+
+      def new_item(segment, position, errors)
+        codes = codes(segment)
+        errors << unreadable_error(:codes, segment) if codes.flatten.any? { |text| text.include?(INVALID_BYTE) }
+        { position: position, **blank_section(:item), codes: codes }
+      end
+
+      def blank_section(section)
+        lists = @defaults[:lists].fetch(section, {})
+        { **@defaults[section].transform_values { nil }, **lists.transform_values { [] } }
+      end
+
+      # Adds a part that repeats, such as a charge. Where its section has no lists, it belongs to the whole document.
+      def add_to_lists(section, segment, parts, errors)
+        part = @defaults[:lists].key?(section) ? section : :summary
+        @defaults[:lists].fetch(part, {}).each do |list, entry|
+          next unless @defaults[entry].each_value.any? { |rule| rule[:segment] == segment.id }
+
+          parts[part][list] << read_fields(entry, segment, blank_section(entry), errors)
+        end
+      end
+
+      def check_line_count(transaction, printed, actual, errors)
+        return if printed.nil? || printed == actual
+
+        line_number = transaction.segments.find { |segment| segment.id == 'CTT' }.line_number
+        errors << ParseError.new(
+          error_type: :line_count_mismatch, segment_type: 'CTT', line_number: line_number,
+          expected: printed, actual: actual, message: "CTT says #{printed}, read #{actual}"
+        )
       end
 
       # Fills values from one segment. The first value found for a field wins.

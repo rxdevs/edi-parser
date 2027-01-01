@@ -267,7 +267,7 @@ class Invoice810Test < Minitest::Test
     with_file([ISA, GS, *invoice(BIG, LINE)].map { |segment| "#{segment}~" }.join) do |path|
       rest = [*invoice('BIG*20260116*INV002', LINE, number: '0002'), 'GE*2*77', 'IEA*1*000000001']
       numbers = []
-      errors = EdiScanner::Invoice810::Parser.new.each_document(path) do |document|
+      errors = EdiScanner::Invoice810.new.each_document(path) do |document|
         File.write(path, rest.map { |segment| "#{segment}~" }.join, mode: 'a') if numbers.empty?
         numbers << document.header[:invoice_number]
       end
@@ -461,7 +461,7 @@ class Invoice810Test < Minitest::Test
   end
 
   def parse_content(content)
-    with_file(content) { |path| EdiScanner::Invoice810::Parser.new.parse(path) }
+    with_file(content) { |path| EdiScanner::Invoice810.new.parse(path) }
   end
 
   def with_file(content)
