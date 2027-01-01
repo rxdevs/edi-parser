@@ -132,6 +132,13 @@ class ShipNotice856Test < Minitest::Test
                    actual: 3 }, error.to_h)
   end
 
+  def test_its_own_error_types_are_listed
+    errors = only_notice(BSN, SHIPMENT, 'HL*2*1*I', 'CTT*1').errors
+
+    assert_equal(%i[missing_order level_count_mismatch], errors.map(&:error_type))
+    assert_empty errors.map(&:error_type) - EdiScanner::ParseError::TYPES
+  end
+
   def test_file_that_is_cut_off
     result = parse([BSN, SHIPMENT, 'HL*2*1*O', 'HL*3*2*I', LINE, 'HL*4*2*I', LINE], cut: 4)
 

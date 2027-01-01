@@ -11,11 +11,13 @@ module EdiScanner
       invalid_format
       extraction_failed
       line_count_mismatch
+      level_count_mismatch
       segment_count_mismatch
       document_count_mismatch
       group_count_mismatch
       control_number_mismatch
       wrong_document_type
+      missing_order
     ].freeze
 
     attr_reader :field_name, :error_type, :message, :line_number, :raw_segment, :segment_type, :expected, :actual
