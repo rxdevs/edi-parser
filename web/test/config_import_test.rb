@@ -100,7 +100,7 @@ class ConfigImportTest < Minitest::Test
     json = <<~JSON
       {
         "id": 42,
-        "name": "Cencora Secondary",
+        "name": "Example Vendor",
         "parser_engine": "secondary",
         "config_type": "vendor",
         "element_separator": "*",

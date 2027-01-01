@@ -1,14 +1,20 @@
 # EdiScanner
 
-A Ruby gem for parsing EDI 832 (Price/Sales Catalog) files using coordinate-based extraction.
+A Ruby gem that reads EDI files and gives back plain Ruby data.
+
+| File | Class |
+|------|-------|
+| 810, a vendor's invoice | `EdiScanner::Invoice810` |
+| 855, a vendor's answer to an order | `EdiScanner::Acknowledgement855` |
+| 856, a ship notice | `EdiScanner::ShipNotice856` |
+| 832, a price catalog | `EdiScanner::Catalog832`, or `EdiScanner.parse` with your own fields |
 
 ## Features
 
 - **One runtime dependency** - `bigdecimal`, which Ruby 3.4 and later no longer include by default
-- **Streaming-first architecture** - O(1) memory via `File.foreach`
-- **Immediate extraction** - fields extracted as segments arrive, no buffering
-- **Coordinate-based extraction** - fields defined by `segment + index` or `segment + qualifier`
-- **Graceful error handling** - collect errors with line context, don't crash
+- **Files are streamed** - `each_document` and `each_item` keep only one document or item in memory
+- **Fields are described as data** - by `segment` and `index`, or by the code before the value
+- **Problems are collected** - with their line number, so they don't stop the reading
 
 ## Installation
 
@@ -24,7 +30,147 @@ Or install directly:
 gem install edi_scanner
 ```
 
-## Usage
+## Reading an 810, 855 or 856
+
+Each type has its own class. Every class works the same way:
+
+```ruby
+result = EdiScanner::Invoice810.new.parse('invoice.edi')
+invoice = result.documents.first
+
+invoice.header[:invoice_number]   # => 'INV001'
+invoice.header[:invoice_date]     # => Date.new(2027, 1, 15)
+invoice.items.first[:sku]         # => 'SKU1'
+invoice.items.first[:price]       # => BigDecimal('10.50')
+invoice.items.first[:codes]       # => [['VN', 'SKU1'], ['N4', '00000000001']]
+invoice.summary[:total]           # => BigDecimal('23.50')
+invoice.summary[:charges].first[:amount]   # => BigDecimal('2.50')
+```
+
+A file can hold several documents. For a large file, `each_document` keeps only one in memory at a time:
+
+```ruby
+numbers = []
+errors = EdiScanner::Invoice810.new.each_document('invoice.edi') { |document| numbers << document.header[:invoice_number] }
+
+numbers   # => ['INV001']
+errors    # => []
+```
+
+In an 855, each ordered line has the vendor's answers to it. A substitute is in the answer, so it never replaces what was ordered:
+
+```ruby
+order = EdiScanner::Acknowledgement855.new.parse('acknowledgement.edi').documents.first
+line = order.items.last
+
+order.header[:order_number]      # => 'PO001'
+line[:sku]                       # => 'SKU2'
+line[:answers].first[:status]    # => 'IS'
+line[:answers].first[:sku]       # => 'SKU3'
+```
+
+An 856 has orders, and each order has its own boxes and items:
+
+```ruby
+notice = EdiScanner::ShipNotice856.new.parse('ship_notice.edi').documents.first
+order = notice.orders.first
+
+notice.header[:tracking_number]                 # => 'TRACK1'
+order[:order_number]                            # => 'PO001'
+order[:items].first[:quantity]                  # => 2
+order[:boxes].first[:label]                     # => 'BOX1'
+order[:boxes].first[:items] == order[:items]    # => true
+```
+
+`notice.items` has every item in the shipment. Some vendors have no box level and print the box labels on the item. Those are in `item[:boxes]`, and `order[:boxes]` is empty.
+
+### What each class reads
+
+| Type | Part | Fields |
+|------|------|--------|
+| 810 | `header` | `invoice_number`, `invoice_date`, `order_number`, `type_code`, `customer_account`, `ship_to_dea`, `due_date` |
+| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `price`, `codes`, `charges`, `taxes` |
+| | `summary` | `total`, `line_count`, `charges`, `taxes` |
+| | each charge | `type` (`C` is a charge, `A` an allowance), `code`, `amount`, `description` |
+| | each tax | `type`, `amount` |
+| 855 | `header` | `order_number`, `vendor_order_number` |
+| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `quantity`, `unit`, `price`, `codes`, `answers` |
+| | each answer | `status`, `quantity`, `sku`, `ndc`, `codes` |
+| | `summary` | `line_count` |
+| 856 | `header` | `shipment_number`, `notice_date`, `ship_date`, `carrier`, `tracking_number` |
+| | each of `orders` | `order_number`, `boxes`, `items` |
+| | each box | `label`, `tracking_number`, `items` (not for a box in `item[:boxes]`) |
+| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `codes`, `boxes` |
+| | `summary` | `level_count` |
+
+- Quantities and amounts are `BigDecimal`, dates are `Date`, and identifiers are text, so leading zeros are kept.
+- A value that isn't in the file is `nil`. One that can't be read is `nil` too, and has an error.
+- `codes` has every code on the line with its value, also the ones that no field uses.
+
+### When a file differs from the defaults
+
+`DEFAULTS` says where each value is read. Send a rule for only the fields that differ:
+
+```ruby
+parser = EdiScanner::Invoice810.new(
+  header: { customer_account: { segment: 'N1', index: 4, qualifier: { index: 1, value: 'ST' } } }
+)
+
+EdiScanner::Invoice810::DEFAULTS[:header][:order_number]                # => { segment: 'BIG', index: 4 }
+invoice.header[:customer_account]                                       # => 'ACCT1'
+parser.parse('invoice.edi').documents.first.header[:customer_account]   # => 'SHOP1'
+```
+
+| Option | Meaning |
+|--------|---------|
+| `segment` | The segment to read, such as `N1` |
+| `index` | The place of the value in it, from 1 |
+| `after_qualifier` | Instead of `index`: the code that comes before the value, such as `VN`. In a list, the first one found wins |
+| `qualifier` | Read the segment only if it has this value at this place. In a list, all must match |
+
+Your rule replaces the whole default rule, and the field keeps its type. A rule that can't work raises `EdiScanner::ConfigurationError` before any file is read.
+
+### Problems in a file
+
+A problem doesn't stop the reading. `document.errors` has the problems in one document, and `result.errors` those of the file itself:
+
+```ruby
+result.success?   # => true
+result.errors     # => []
+invoice.errors    # => []
+```
+
+Each error has an `error_type`, `message`, `segment_type` and `line_number`, and a wrong count also has `expected` and `actual`. A message never contains text from the file.
+
+| `error_type` | Meaning |
+|--------------|---------|
+| `missing_segment` | A start or an end is missing. The file is often cut off |
+| `segment_count_mismatch`, `document_count_mismatch`, `group_count_mismatch` | The file says it has more or fewer parts than were read |
+| `line_count_mismatch`, `level_count_mismatch` | The same, for the lines of an 810 or 855 and the levels of an 856 |
+| `control_number_mismatch` | A start and an end don't belong together |
+| `invalid_format` | A value can't be read |
+| `missing_order` | In an 856, a box or an item whose order isn't there. The item is still in `notice.items` |
+| `wrong_document_type` | Another type of document is in between |
+
+Only a file with nothing but other types raises an error:
+
+```ruby
+begin
+  EdiScanner::Invoice810.new.parse('ship_notice.edi')
+rescue EdiScanner::WrongDocumentTypeError => e
+  e.message   # => 'expected 810, file has 856'
+end
+```
+
+## Reading an 832
+
+An 832 has no defaults. You describe the whole catalog, in one of the ways below. `Catalog832` keeps one config for both the items and the metadata:
+
+```ruby
+catalog = EdiScanner::Catalog832.new(config: { fields: { sku: { segment: 'LIN', after_qualifier: 'VC' } } })
+catalog.extract_metadata('inventory.edi')
+catalog.each_item('inventory.edi') { |item| puts item[:sku] }
+```
 
 ### DSL Configuration
 
@@ -124,7 +270,7 @@ metadata = EdiScanner.extract_metadata('file.edi')
 Override `external_customer_id` or add custom fields:
 
 ```ruby
-# Override external_customer_id to use ISA header (Integral-style vendors)
+# Override external_customer_id to use the ISA header, for vendors that put it there
 metadata = EdiScanner.extract_metadata('file.edi', {
   external_customer_id: { segment: 'ISA', index: 8 }
 })
