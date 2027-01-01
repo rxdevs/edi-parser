@@ -449,4 +449,34 @@ class EngineTest < Minitest::Test
   ensure
     File.unlink(path) if path && File.exist?(path)
   end
+
+  def test_keeps_valid_utf8_text
+    path = create_temp_edi_file("ST*832*0001~LIN**VC*SKU001~PID*F****DRUG 100 \u00B5g~SE*3*0001~")
+    items = EdiScanner.each(path) { |config| name_fields(config) }.to_a
+
+    assert_equal "DRUG 100 \u00B5g", items[0][:name]
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  def test_drops_invalid_bytes_without_failing_the_file
+    content = "ST*832*0001~LIN**VC*SKU001~PID*F****DRUG 100 \xB5g~LIN**VC*SKU002~PID*F****NEXT~SE*5*0001~".b
+    path = create_temp_edi_file(content)
+
+    [nil, 'UTF-8'].each do |encoding|
+      options = encoding ? { encoding: encoding } : {}
+      items = EdiScanner.each(path, **options) { |config| name_fields(config) }.to_a
+
+      assert_equal ['DRUG 100 g', 'NEXT'], items.map { |item| item[:name] }, "encoding: #{encoding.inspect}"
+    end
+  ensure
+    File.unlink(path) if path && File.exist?(path)
+  end
+
+  private
+
+  def name_fields(config)
+    config.add_field :sku, segment: 'LIN', after_qualifier: 'VC'
+    config.add_field :name, segment: 'PID', index: 5
+  end
 end

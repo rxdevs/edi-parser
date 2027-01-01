@@ -139,9 +139,12 @@ module EdiScanner
 
     def clean_segment(raw_segment)
       segment = raw_segment.to_s
-      unless segment.encoding == Encoding::UTF_8
-        segment = segment.encode('UTF-8', invalid: :replace, undef: :replace, replace: '')
-      end
+      # Keep valid UTF-8 text such as a micro sign; drop only bytes that are not valid UTF-8.
+      segment = if [Encoding::BINARY, Encoding::UTF_8].include?(segment.encoding)
+                  String.new(segment, encoding: Encoding::UTF_8).scrub('')
+                else
+                  segment.encode('UTF-8', invalid: :replace, undef: :replace, replace: '')
+                end
       segment.strip!
       segment.chomp!(@segment_separator)
       segment
