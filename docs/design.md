@@ -84,7 +84,7 @@ The 832 has its own engine: `engine.rb`, `field.rb`, `definition.rb`, `metadata_
 It doesn't use `base/`, for two reasons:
 
 - The application describes the whole catalog itself, with options that no other type needs.
-- Real catalogs can lack their closing segments. `base/` would report each one as an error.
+- A catalog is one very large document, and `base/` keeps a whole document in memory. For a 34 MB catalog, `base/` needed about 660 MB and this engine 4 MB.
 
 ## What we chose not to do
 
