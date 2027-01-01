@@ -96,11 +96,13 @@ module EdiScanner
     end
 
     # Puts a new order, box or item in its place, and returns its section.
-    # HL 2 is the number of the level it is in. Box labels can't link them, because a label can repeat.
+    # Box labels can't link them, because a label can repeat.
     def start_level(segment, parts, levels, errors)
-      errors << unreadable_error(:level, segment) unless segment[3]&.match?(LEVEL_CODE)
-      section = LEVELS[segment[3]]
-      order, box = levels[segment[2]]
+      number, parent, code = (1..3).map { |index| segment[index] }
+      errors << unreadable_error(:level, segment) unless code&.match?(LEVEL_CODE)
+      section = LEVELS[code]
+      order, box = levels[parent]
+      errors << missing_order_error(section, segment) if %i[box item].include?(section) && !order
 
       case section
       when :order
@@ -110,11 +112,10 @@ module EdiScanner
         order[:boxes] << box if order
       when :item
         item = parts[:item] = { position: parts[:items].size + 1, **blank_section(:item), codes: [] }
-        [parts, order, box].compact.each { |parent| parent[:items] << item }
+        [parts, order, box].compact.each { |part| part[:items] << item }
       end
 
-      errors << missing_order_error(section, segment) if order.nil? && %i[box item].include?(section)
-      levels[segment[1]] = [order, box] if segment[1]
+      levels[number] = [order, box] if number
       section
     end
 
