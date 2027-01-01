@@ -4,7 +4,7 @@ A Ruby gem for parsing EDI 832 (Price/Sales Catalog) files using coordinate-base
 
 ## Features
 
-- **Zero runtime dependencies** - pure Ruby only
+- **One runtime dependency** - `bigdecimal`, which Ruby 3.4 and later no longer include by default
 - **Streaming-first architecture** - O(1) memory via `File.foreach`
 - **Immediate extraction** - fields extracted as segments arrive, no buffering
 - **Coordinate-based extraction** - fields defined by `segment + index` or `segment + qualifier`

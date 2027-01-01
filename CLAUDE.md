@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview
 
 `edi_scanner` is a standalone Ruby gem for parsing EDI 832 (Price/Sales Catalog) files using a coordinate-based extraction approach. The gem is designed with:
-- **Zero runtime dependencies** - pure Ruby only
+- **One runtime dependency** - `bigdecimal`, for exact amounts (Ruby 3.4 and later no longer include it by default)
 - **Streaming-first architecture** - O(1) memory via `File.foreach`
 - **Immediate extraction** - fields extracted as segments arrive, no buffering
 - **Coordinate-based extraction** - fields defined by `segment + index` or `segment + qualifier`

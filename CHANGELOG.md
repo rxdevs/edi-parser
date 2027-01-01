@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `EdiScanner::Invoice810::Parser` reads EDI 810 invoices: one document per invoice, with exact amounts and checks that
+  the file is complete. `each_document` keeps only one invoice in memory at a time
+- `bigdecimal` as a runtime dependency
 - Initial gem structure
 - Streaming EDI 832 parser with coordinate-based extraction
 - Sniffer for auto-detecting separators from ISA header

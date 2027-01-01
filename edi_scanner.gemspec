@@ -7,7 +7,7 @@ Gem::Specification.new do |spec|
   spec.version = EdiScanner::VERSION
   spec.authors = ['Jay']
   spec.summary = 'Parse EDI 832 (Price/Sales Catalog) files with coordinate-based extraction'
-  spec.description = 'A streaming EDI 832 parser with zero dependencies. ' \
+  spec.description = 'A streaming EDI 832 parser. ' \
                      'Supports coordinate-based field extraction, qualifier-based lookups, ' \
                      'and configurable vendor formats.'
   spec.homepage = 'https://github.com/jay/edi_scanner'
@@ -17,7 +17,8 @@ Gem::Specification.new do |spec|
   spec.files = Dir.glob('lib/**/*') + ['README.md', 'LICENSE', 'CHANGELOG.md']
   spec.require_paths = ['lib']
 
-  # Zero runtime dependencies - pure Ruby
+  # Exact amounts. Ruby 3.4 and later no longer include it by default.
+  spec.add_dependency 'bigdecimal', '>= 3.1'
 
   # Development dependencies
   spec.add_development_dependency 'minitest', '~> 5.0'

@@ -37,6 +37,7 @@ tmp/
 web/uploads/
 
 # Private/local files
+Documents/
 edi-docs/
 standard_edi_guide.rtf
 edi_scanner_gem_plan.md
