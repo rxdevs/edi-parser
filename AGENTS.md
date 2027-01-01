@@ -111,6 +111,8 @@ catalog.extract_metadata(path, rules)
 catalog.each_item(path) { |item| ... }   # one item at a time
 ```
 
+One file can hold several catalogs, such as one per customer. `EdiScanner.each_catalog(path)` (`catalog_splitter.rb`) gives the path of each one, to read as above. It only splits the file. A file with one catalog is given back as it is.
+
 ### Architecture
 
 #### Simplified Data Flow
