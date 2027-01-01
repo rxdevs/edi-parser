@@ -80,7 +80,7 @@ Checked by `test/parser_contract_test.rb`:
 1. One file and one class per type, named after it: `Invoice810` in `invoice_810.rb`.
 2. The class inherits from `Base::Parser` directly. A type never inherits from another type.
 3. Everything about where a field is goes in the frozen `DEFAULTS` hash. No lambdas in it.
-4. A field rule uses only `segment`, `index`, `after_qualifier`, `qualifier` and `type`. It has `index` or `after_qualifier`, never both. `after_qualifier` may be a list, and the first one found wins. `qualifier` may be a list, and all of them must match. The `value` in a qualifier may be a list, and any of them matches. `codes_start` lists every segment that a default `after_qualifier` reads.
+4. A field rule uses only `segment`, `index`, `after_qualifier`, `qualifier` and `type`. It has `index` or `after_qualifier`, never both. `after_qualifier` may be a list, and the first one found wins. `qualifier` may be a list, and all of them must match. The `value` in a qualifier may be a list, and any of them matches. `codes_start` lists every segment that a default `after_qualifier` reads. An item, and a part read from one of those segments, also returns all its `codes`.
 5. A part that repeats, such as a charge, is a section of its own, read from one segment. `lists` says which sections hold it.
 6. Of the shared methods, a type may replace only `build_document`, and only when its document has more levels than header, items and summary.
 7. A type adds no public methods. Applications use `parse` and `each_document`.
