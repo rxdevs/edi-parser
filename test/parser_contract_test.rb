@@ -5,13 +5,12 @@ require 'test_helper'
 # Every type follows the rules in AGENTS.md. A new one is checked here without a change to this file.
 class ParserContractTest < Minitest::Test
   BASE = EdiScanner::Base::Parser
-  SETTINGS = %i[document_type item_segment summary_segments codes_start lists].freeze
-  RULE_KEYS = %i[segment index after_qualifier qualifier type].freeze
+  OVERRIDES = EdiScanner::Base::Overrides
   TYPES = [nil, :text, :decimal, :cents, :integer, :date].freeze
 
   BASE.subclasses.each do |parser|
     defaults = parser::DEFAULTS
-    sections = defaults.except(*SETTINGS)
+    sections = defaults.except(*OVERRIDES::SETTINGS)
     number = defaults[:document_type]
 
     define_method("test_#{number}_is_named_after_its_type") do
@@ -33,15 +32,20 @@ class ParserContractTest < Minitest::Test
       assert_predicate defaults, :frozen?
       assert Marshal.dump(defaults), 'a lambda would raise here'
       sections.each_value.flat_map(&:to_a).each do |name, rule|
-        assert_empty rule.keys - RULE_KEYS, name
-        assert rule[:segment], name
+        assert_nil OVERRIDES.problem_with(rule, rule[:type]), name
         assert_includes TYPES, rule[:type], name
-        assert rule.key?(:index) ^ rule.key?(:after_qualifier), "#{name} needs index or after_qualifier, not both"
       end
     end
 
     define_method("test_#{number}_lists_name_real_sections") do
       assert_empty defaults[:lists].flat_map { |part, lists| [part, *lists.values] } - sections.keys
+      sections.each_key { |section| OVERRIDES.check_one_segment(section, defaults) }
+    end
+
+    define_method("test_#{number}_says_where_the_codes_start") do
+      rules = sections.each_value.flat_map(&:values).select { |rule| rule.key?(:after_qualifier) }
+
+      assert_empty [defaults[:item_segment], *rules.map { |rule| rule[:segment] }].compact - defaults[:codes_start].keys
     end
   end
 end

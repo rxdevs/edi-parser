@@ -1,0 +1,165 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+require 'tempfile'
+
+class OverridesTest < Minitest::Test
+  DEFAULTS = EdiScanner::Invoice810::DEFAULTS
+  SEGMENTS = [
+    "ISA*00*#{' ' * 10}*00*#{' ' * 10}*ZZ*#{'SENDER'.ljust(15)}*ZZ*#{'RECEIVER'.ljust(15)}*270101*1200*U*00401*000000001*0*P*>",
+    'GS*IN*SENDER*RECEIVER*20270101*1200*77*X*004010', 'ST*810*0001',
+    'BIG*20270101*INV1**PO1', 'REF*IT*DEFAULT', 'REF*ZZ*OTHER', 'N1*BY*BUYER*92*BUYER2', 'N1*ST*SHOP*92*SHOP92', 'N1*ST*SHOP*91*SHOP91',
+    'IT1*7*2*EA*10.50**VC*CATALOG*VN*VENDOR*N4*00000000001', 'LIN**SK*FROMLIN*VN*LINVENDOR', 'SAC*C*D240***150', 'SLN*1*HANDLING*275',
+    'TDS*2250*3', 'CTT*1', 'SE*14*0001', 'GE*1*77', 'IEA*1*000000001'
+  ].freeze
+
+  def test_sending_nothing_uses_the_defaults
+    assert_equal ['DEFAULT', 'VENDOR', BigDecimal('22.5')], values(invoice)
+  end
+
+  def test_one_field_is_replaced_and_the_others_stay
+    changed = invoice(header: { customer_account: { segment: 'REF', index: 2, qualifier: { index: 1, value: 'ZZ' } } })
+
+    assert_equal 'OTHER', changed.header[:customer_account]
+    assert_equal invoice.header.except(:customer_account), changed.header.except(:customer_account)
+    assert_equal [invoice.items, invoice.summary], [changed.items, changed.summary]
+  end
+
+  # The default rule has a qualifier. This one doesn't, so the first N1 wins.
+  def test_the_whole_rule_is_replaced
+    assert_equal 'BUYER2', account(segment: 'N1', index: 4)
+  end
+
+  def test_every_field_can_be_sent
+    assert_equal invoice, invoice(**DEFAULTS.except(*EdiScanner::Base::Overrides::SETTINGS))
+  end
+
+  def test_fields_in_several_sections
+    changed = invoice(header: { invoice_number: { segment: 'BIG', index: 4 } },
+                      item: { sku: { segment: 'IT1', after_qualifier: 'N4' } },
+                      summary: { total: { segment: 'TDS', index: 2 } })
+
+    assert_equal ['PO1', '00000000001', BigDecimal('0.03')],
+                 [changed.header[:invoice_number], changed.items[0][:sku], changed.summary[:total]]
+  end
+
+  def test_a_list_of_codes_is_in_priority_order
+    assert_equal 'CATALOG', sku(after_qualifier: %w[VC VN])
+    assert_equal 'VENDOR', sku(after_qualifier: %w[XX VN VC])
+  end
+
+  def test_all_conditions_must_match
+    both = [{ index: 1, value: 'ST' }, { index: 3, value: '91' }]
+
+    assert_equal 'SHOP91', account(segment: 'N1', index: 4, qualifier: both)
+    assert_nil account(segment: 'N1', index: 4, qualifier: [both[0], { index: 3, value: '11' }])
+  end
+
+  def test_a_condition_can_allow_several_values
+    assert_equal 'BUYER2', account(segment: 'N1', index: 4, qualifier: { index: 1, value: %w[ST BY] })
+  end
+
+  def test_codes_in_a_segment_the_type_does_not_list
+    assert_equal 'FROMLIN', sku(segment: 'LIN', after_qualifier: 'SK')
+    assert_equal 'LINVENDOR', sku(segment: 'LIN', after_qualifier: %w[XX VN])
+    assert_nil sku(segment: 'LIN', after_qualifier: 'XX')
+  end
+
+  def test_the_type_stays
+    price = invoice(item: { price: { segment: 'IT1', index: 2 } }).items[0][:price]
+
+    assert_instance_of BigDecimal, price
+    assert_equal :invalid_format, invoice(item: { price: { segment: 'IT1', index: 3 } }).errors[0].error_type
+  end
+
+  def test_a_whole_charge_can_move_to_another_segment
+    charge = { type: 1, code: 2, amount: 3, description: 2 }.transform_values { |index| { segment: 'SLN', index: index } }
+
+    assert_equal [{ type: '1', code: 'HANDLING', amount: BigDecimal('2.75'), description: 'HANDLING' }],
+                 invoice(charge: charge).items[0][:charges]
+  end
+
+  def test_the_line_count_can_come_from_another_segment
+    error = invoice(summary: { line_count: { segment: 'TDS', index: 2 } }).errors[0]
+
+    assert_equal [:line_count_mismatch, 'TDS', 3, 1], [error.error_type, error.segment_type, error.expected, error.actual]
+  end
+
+  def test_an_override_never_changes_the_next_parser
+    before = Marshal.dump(DEFAULTS)
+    invoice(header: { customer_account: { segment: 'REF', index: 1 } }, item: { sku: { segment: 'IT1', index: 1 } })
+
+    assert_equal before, Marshal.dump(DEFAULTS)
+    assert_equal ['DEFAULT', 'VENDOR', BigDecimal('22.5')], values(invoice)
+  end
+
+  def test_refuses_unknown_names
+    assert_refused 'Unknown section :footer', footer: {}
+    assert_refused 'Unknown section :item_segment', item_segment: 'LIN'
+    assert_refused 'Unknown section "header"', 'header' => {}
+    assert_refused 'header :po_date is not a field of this type', header: { po_date: { segment: 'BIG', index: 3 } }
+    assert_refused 'header needs a hash of fields', header: nil
+  end
+
+  def test_refuses_a_rule_that_can_not_work
+    {
+      nil => 'needs a hash',
+      { segment: 'IT1', indx: 7 } => 'has an unknown option: :indx',
+      { segment: 'IT1', index: 7, type: :decimal } => "can't change its type",
+      { index: 7 } => 'needs a segment in the document, such as REF',
+      { segment: 'IT1*', index: 7 } => 'needs a segment in the document, such as REF',
+      { segment: 'GS', index: 3 } => 'needs a segment in the document, such as REF',
+      { segment: :IT1, index: 7 } => 'needs a segment in the document, such as REF',
+      { segment: 'IT1' } => 'needs index or after_qualifier, not both',
+      { segment: 'IT1', index: 7, after_qualifier: 'VN' } => 'needs index or after_qualifier, not both',
+      { segment: 'IT1', index: '7' } => 'needs an index from 1',
+      { segment: 'IT1', index: 0 } => 'needs an index from 1',
+      { segment: 'IT1', after_qualifier: nil } => 'has a blank after_qualifier',
+      { segment: 'IT1', after_qualifier: ['VN', ''] } => 'has a blank after_qualifier',
+      { segment: 'IT1', after_qualifier: [] } => 'has a blank after_qualifier'
+    }.each { |rule, problem| assert_refused "item :sku #{problem}", item: { sku: rule } }
+  end
+
+  def test_refuses_a_condition_that_can_not_work
+    [nil, [], 'ST', { index: 1 }, { index: 1, value: nil }, { index: '1', value: 'ST' }, { index: 1, value: 'ST', x: 1 },
+     { index: 1, 'value' => 'ST' }].each do |qualifier|
+      assert_refused 'item :sku needs an index and a value in each qualifier',
+                     item: { sku: { segment: 'IT1', index: 7, qualifier: qualifier } }
+    end
+  end
+
+  def test_refuses_a_charge_read_from_two_segments
+    assert_refused 'All charge fields must come from one segment, not SAC and REF',
+                   charge: { description: { segment: 'REF', index: 2 } }
+  end
+
+  private
+
+  def invoice(**)
+    Tempfile.create('invoice') do |file|
+      file.write(SEGMENTS.join('~'), '~')
+      file.close
+      result = EdiScanner::Invoice810.new(**).parse(file.path)
+      assert_empty result.errors
+      result.documents.fetch(0)
+    end
+  end
+
+  def values(invoice)
+    [invoice.header[:customer_account], invoice.items[0][:sku], invoice.summary[:total]]
+  end
+
+  def sku(segment: 'IT1', **rule)
+    invoice(item: { sku: { segment: segment, **rule } }).items[0][:sku]
+  end
+
+  def account(**rule)
+    invoice(header: { customer_account: rule }).header[:customer_account]
+  end
+
+  def assert_refused(message, **overrides)
+    error = assert_raises(EdiScanner::ConfigurationError) { EdiScanner::Invoice810.new(**overrides) }
+
+    assert_equal message, error.message
+  end
+end

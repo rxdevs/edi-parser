@@ -49,13 +49,21 @@ lib/edi_scanner/
   invoice_810.rb     one file per type: where each field is
   base/parser.rb     shared: walks one document, reads its fields, converts values
   base/envelope.rb   shared: opens the file, splits it into documents, checks counts and control numbers
+  base/overrides.rb  shared: puts an application's field rules in place of the defaults
   base/result.rb     shared: what comes back
 ```
 
 ```ruby
 result = EdiScanner::Invoice810.new.parse(path)                    # every document at once
 errors = EdiScanner::Invoice810.new.each_document(path) { |invoice| ... }   # one at a time, for a large file
+
+# A file that differs from the defaults: send only the fields that differ
+EdiScanner::Invoice810.new(
+  header: { customer_account: { segment: 'N1', index: 4, qualifier: { index: 1, value: 'ST' } } }
+)
 ```
+
+An override replaces the whole default rule for that field, and the field keeps its type. It is read only in its own part of the document: a header field can't come from a segment after the first item. An application can't add a field, or change what starts an item or the summary. A new field is one line in `DEFAULTS`.
 
 ### Add an EDI type
 
@@ -72,8 +80,8 @@ Checked by `test/parser_contract_test.rb`:
 1. One file and one class per type, named after it: `Invoice810` in `invoice_810.rb`.
 2. The class inherits from `Base::Parser` directly. A type never inherits from another type.
 3. Everything about where a field is goes in the frozen `DEFAULTS` hash. No lambdas in it.
-4. A field rule uses only `segment`, `index`, `after_qualifier`, `qualifier` and `type`. It has `index` or `after_qualifier`, never both. `after_qualifier` may be a list, and the first one found wins. `qualifier` may be a list, and all of them must match.
-5. A part that repeats, such as a charge, is a section of its own. `lists` says which sections hold it.
+4. A field rule uses only `segment`, `index`, `after_qualifier`, `qualifier` and `type`. It has `index` or `after_qualifier`, never both. `after_qualifier` may be a list, and the first one found wins. `qualifier` may be a list, and all of them must match. The `value` in a qualifier may be a list, and any of them matches. `codes_start` lists every segment that a default `after_qualifier` reads.
+5. A part that repeats, such as a charge, is a section of its own, read from one segment. `lists` says which sections hold it.
 6. Of the shared methods, a type may replace only `build_document`, and only when its document has more levels than header, items and summary.
 7. A type adds no public methods. Applications use `parse` and `each_document`.
 
@@ -81,7 +89,7 @@ Checked in review:
 
 8. Only `base/envelope.rb` opens the file or knows about separators.
 9. A missing value is `nil`. An unreadable value is `nil` plus a `ParseError`. Amounts are `BigDecimal`, never `Float`.
-10. While reading, only a wrong file type raises. Every other problem is reported, and an error message never contains text from the file.
+10. While reading, only a wrong file type raises. Every other problem is reported, and an error message never contains text from the file. An override that can't work raises `ConfigurationError` in `new`, before any file is read.
 11. Keep one document in memory at a time.
 12. Change `base/` only when a type can't be described as data, and run every type's tests after it.
 13. No registry, no `define_method` in `lib/`, no new dependency, no option that nothing uses yet.
