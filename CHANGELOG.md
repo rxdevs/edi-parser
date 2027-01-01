@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
   the file is complete. `each_document` keeps only one invoice in memory at a time
 - `Invoice810.new` takes field rules that replace the defaults, such as `header: { order_number: { segment: 'REF', index: 2 } }`
 - `EdiScanner::Catalog832` reads EDI 832 catalogs with one config for both items and metadata. Today's calls keep working
+- `EdiScanner.each_catalog` reads a file that holds several catalogs, such as one per customer, one catalog at a time
 - `bigdecimal` as a runtime dependency
 - Initial gem structure
 - Streaming EDI 832 parser with coordinate-based extraction
