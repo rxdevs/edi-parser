@@ -114,7 +114,7 @@ module EdiScanner
       end
 
       errors << missing_order_error(section, segment) if order.nil? && %i[box item].include?(section)
-      levels[segment[1]] = [order, box]
+      levels[segment[1]] = [order, box] if segment[1]
       section
     end
 

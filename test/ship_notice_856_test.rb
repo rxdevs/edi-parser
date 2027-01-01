@@ -94,6 +94,13 @@ class ShipNotice856Test < Minitest::Test
     assert_equal(%i[missing_order] * 3, notice.errors.map(&:error_type))
   end
 
+  def test_item_without_a_parent_is_not_put_in_an_order_without_a_number
+    notice = only_notice(BSN, SHIPMENT, 'HL**1*O', 'PRF*PO1', 'HL*3**I', LINE)
+
+    assert_equal [['PO1', [], []]], outline(notice)
+    assert_equal [[:missing_order, nil, 'HL']], summarize(notice.errors)
+  end
+
   def test_level_that_can_not_be_read_is_reported
     ["HL*3*2*\xFF", 'HL*3*2'].each do |level|
       errors = only_notice(BSN, SHIPMENT, 'HL*2*1*O', level, LINE).errors
