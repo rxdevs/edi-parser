@@ -7,7 +7,6 @@ module EdiScanner
       document_type: '810',
       item_segment: 'IT1',
       summary_segments: %w[TDS CTT], # the lines end here
-      summary_segments_without_total: %w[CAD AMT CTT], # with a TDS, a CAD before it is part of a line
       codes_start: { 'IT1' => 6 },
 
       header: {

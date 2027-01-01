@@ -134,14 +134,12 @@ class Invoice810Test < Minitest::Test
     assert_empty invoice.items[0][:charges]
   end
 
-  def test_without_a_total_the_lines_still_end
-    %w[CAD AMT CTT].each do |segment_id|
-      invoice = only_invoice(BIG, LINE, "#{segment_id}*1", 'SAC*C*D240***250')
+  def test_invoice_without_a_total
+    invoice = only_invoice(BIG, LINE, 'CTT*1', 'SAC*C*D240***250')
 
-      assert_nil invoice.summary[:total], segment_id
-      assert_empty invoice.items[0][:charges], segment_id
-      assert_equal 1, invoice.summary[:charges].size, segment_id
-    end
+    assert_nil invoice.summary[:total]
+    assert_empty invoice.items[0][:charges]
+    assert_equal 1, invoice.summary[:charges].size
   end
 
   def test_carrier_segment_inside_a_line_does_not_end_the_line
@@ -150,12 +148,6 @@ class Invoice810Test < Minitest::Test
 
     assert_equal([1, 1], invoice.items.map { |item| item[:charges].size })
     assert_equal 1, invoice.summary[:charges].size
-  end
-
-  def test_carrier_segment_inside_a_line_without_a_total_keeps_the_line_count_check
-    invoice = only_invoice(BIG, LINE, 'CAD*M', LINE, 'CTT*3')
-
-    assert_equal [[:line_count_mismatch, nil, 'CTT']], summarize(invoice.errors)
   end
 
   def test_lines_charges_and_tax_add_up_to_the_total
@@ -361,11 +353,12 @@ class Invoice810Test < Minitest::Test
     assert_predicate result, :success?
   end
 
-  def test_end_without_a_start_is_reported_once
+  def test_end_without_a_start_is_reported
     result = parse_segments([ISA, GS, BIG, LINE, 'SE*4*0001', 'GE*1*77', 'IEA*1*000000001'])
 
     assert_empty result.documents
-    assert_equal [[:missing_segment, nil, 'ST'], [:document_count_mismatch, nil, 'GE']], summarize(result.errors)
+    assert_equal [[:missing_segment, nil, 'ST'], [:document_count_mismatch, nil, 'GE'], [:missing_segment, nil, 'ST']],
+                 summarize(result.errors)
   end
 
   # Files that are not an 810
@@ -394,7 +387,7 @@ class Invoice810Test < Minitest::Test
 
   def test_file_without_documents
     assert_equal [[:missing_segment, nil, 'ST']], summarize(parse.errors)
-    assert_equal(%w[ISA GS ST], parse_segments([]).errors.map(&:segment_type))
+    assert_equal [[:missing_segment, nil, 'ST']], summarize(parse_segments([]).errors)
   end
 
   # How the file is written

@@ -44,7 +44,6 @@ module EdiScanner
         @errors = []
         @open = {}
         @counts = Hash.new(0)
-        @found = []
         @position = 0
       end
 
@@ -65,7 +64,7 @@ module EdiScanner
         end
 
         report_unclosed(LEVELS)
-        (LEVELS - @found).each { |level| report_missing(level, @errors) }
+        report_missing('ST', @errors) if @position.zero?
       end
 
       private
@@ -91,16 +90,12 @@ module EdiScanner
 
         @counts[level] = 0
         @open[level] = segment
-        @found |= [level]
         start_transaction(segment) if level == 'ST'
       end
 
       def check_parent(parent, segment)
         @counts[parent] += 1
-        return if @open.key?(parent)
-
-        @found |= [parent]
-        report_missing(parent, @errors, segment.line_number)
+        report_missing(parent, @errors, segment.line_number) unless @open.key?(parent)
       end
 
       def start_transaction(segment)
@@ -120,10 +115,7 @@ module EdiScanner
         report_unclosed(LEVELS.drop(LEVELS.index(level) + 1))
 
         opening = @open[level]
-        unless opening
-          @found |= [level]
-          return report_missing(level, @errors, closing.line_number)
-        end
+        return report_missing(level, @errors, closing.line_number) unless opening
 
         check_count(level, closing)
         check_control_number(level, opening, closing)

@@ -27,11 +27,9 @@ module EdiScanner
         summary = { **blank_fields(:summary), charges: [], taxes: [] }
         items = []
         section = :header
-        has_total = transaction.segments.any? { |segment| segment.id == 'TDS' }
-        summary_segments = @defaults[has_total ? :summary_segments : :summary_segments_without_total]
 
         transaction.segments.each do |segment|
-          section = next_section(segment, section, summary_segments)
+          section = next_section(segment, section)
           items << new_item(segment, items.size + 1, errors) if segment.id == @defaults[:item_segment]
           values = { header: header, item: items.last, summary: summary }[section]
           read_fields(section, segment, values, errors)
@@ -44,9 +42,9 @@ module EdiScanner
                            header: header, items: items, summary: summary, errors: errors)
       end
 
-      def next_section(segment, section, summary_segments)
+      def next_section(segment, section)
         return :item if segment.id == @defaults[:item_segment]
-        return :summary if summary_segments.include?(segment.id)
+        return :summary if @defaults[:summary_segments].include?(segment.id)
 
         section
       end
