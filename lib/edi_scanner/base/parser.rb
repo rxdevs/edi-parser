@@ -112,9 +112,13 @@ module EdiScanner
       end
 
       def new_item(segment, position, errors)
+        { position: position, **blank_section(:item), codes: read_codes(segment, errors) }
+      end
+
+      def read_codes(segment, errors)
         codes = codes(segment)
         errors << unreadable_error(:codes, segment) if codes.flatten.any? { |text| text.include?(INVALID_BYTE) }
-        { position: position, **blank_section(:item), codes: codes }
+        codes
       end
 
       def blank_section(section)
@@ -128,7 +132,9 @@ module EdiScanner
         @defaults[:lists].fetch(part, {}).each do |list, entry|
           next unless @defaults[entry].each_value.any? { |rule| rule[:segment] == segment.id }
 
-          parts[part][list] << read_fields(entry, segment, blank_section(entry), errors)
+          values = read_fields(entry, segment, blank_section(entry), errors)
+          values[:codes] = read_codes(segment, errors) if @defaults[:codes_start].key?(segment.id)
+          parts[part][list] << values
         end
       end
 

@@ -15,6 +15,7 @@ require_relative 'edi_scanner/base/envelope'
 require_relative 'edi_scanner/base/overrides'
 require_relative 'edi_scanner/base/parser'
 require_relative 'edi_scanner/invoice_810'
+require_relative 'edi_scanner/acknowledgement_855'
 require_relative 'edi_scanner/catalog_832'
 require_relative 'edi_scanner/catalog_splitter'
 
