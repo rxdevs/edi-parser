@@ -50,5 +50,6 @@ module EdiScanner
 
       lists: { item: { answers: :answer } }
     }.freeze
+    Ractor.make_shareable(DEFAULTS) # freezes the inner rules too
   end
 end

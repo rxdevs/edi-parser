@@ -1,0 +1,98 @@
+# Code design
+
+Every EDI type is one small file that is almost only data. One shared parser does the work.
+
+This page is about every type except the 832, which is older and has [its own part](#the-832) below. The shortest complete example is `lib/edi_scanner/acknowledgement_855.rb`.
+
+## The parts
+
+| Part | Its one job | Design | It uses |
+| --- | --- | --- | --- |
+| A type, such as `invoice_810.rb` | Say where each field is | Data, not code | `base/parser.rb` |
+| `base/parser.rb` | Walk one document, read its fields, convert the values | One shared way of reading. A type may replace one step of it | The other files in `base/` |
+| `base/envelope.rb` | Open the file, split it into documents, check counts and control numbers | A stream: one document at a time | `sniffer.rb`, `defaults.rb` |
+| `base/overrides.rb` | Check an application's rules and put them in place of the defaults | Check first, then replace whole rules. The defaults never change | The envelope's pattern for a segment ID |
+| `base/result.rb` | The shape of what comes back | `Data` objects that hold plain hashes | Nothing |
+| `parse_error.rb` | Say what is wrong, and on which line | Problems are collected, not raised | Nothing |
+
+The arrows go one way: `base/` never names a type, and a type never uses another type. Of these parts, only the envelope opens a file or knows about separators.
+
+## How a file is read
+
+1. The envelope opens the file, finds the separators, and hands over one document at a time.
+2. The parser puts each segment in a part of the document: the header, an item or the summary. Before the first item is the header. A summary segment ends the items.
+3. For each segment, it fills the fields whose rule names that segment. The first value found wins.
+4. `each_document` gives the application each document before it reads the next one. `parse` collects them all, so it is for small files.
+
+## DEFAULTS
+
+Each type has one frozen hash with everything about where a field is. These keys describe the type, and an application can't change them:
+
+| Key | Meaning |
+| --- | --- |
+| `document_type` | The number in `ST`, such as `'855'` |
+| `item_segment` | The segment that starts an item |
+| `summary_segments` | The segments that end the items |
+| `codes_start` | For a segment with pairs of a code and a value: the place of the first pair |
+| `lists` | Which part holds which repeated section, such as the charges of an item. Outside a part that is listed, a repeated section goes to the summary. `{}` when nothing repeats |
+
+Every other key is a section: `header`, `item`, `summary`, or a part that repeats, such as `charge`. A repeated part is read from one segment. A section holds one rule per field:
+
+| Option | Meaning |
+| --- | --- |
+| `segment` | The segment to read |
+| `index` | The place of the value, from 1 |
+| `after_qualifier` | Instead of `index`: the code before the value. In a list, the first one with a value wins |
+| `qualifier` | Read the segment only if this `value` is at this `index`. In a list of qualifiers, all must match. In a list of values, any may match |
+| `type` | None for an identifier. Or `:text` for a name, `:decimal`, `:integer`, `:date` (`20270131`), or `:cents`, for an amount without its decimal point |
+
+- **Choosing the fields:** add one only if real files have it and an application needs it. Give it the name that the other types use for the same thing. Never guess what a code means. Ask.
+- **Choosing a default:** use what is right for most real files. When vendors disagree, a missing value is better than a wrong one, and the application sends its own rule.
+- **Every code:** an item also returns all its `codes`, because vendors differ in which one is their item number.
+- **Count:** a summary field named `line_count` is compared with the number of items.
+
+An application can replace the rule of any field. It can't add a field.
+
+## What every type promises
+
+- The same two methods, `parse` and `each_document`, and no others.
+- Every document has `position`, `control_number`, `header`, `items`, `summary`, `errors` and `success?`.
+- A value that isn't in the file is `nil`. One that can't be read is `nil` and has an error. Only a name keeps its readable part, without an error.
+- Quantities and amounts are `BigDecimal`, never `Float`. Identifiers are text, so leading zeros stay.
+- Every line is kept, also a repeated one or one with quantity 0. Nothing is merged or dropped quietly.
+- A problem in the file is reported, not raised. Only a file that can't be opened, or that holds nothing but other types, raises.
+- A rule that can't work raises in `new`, before any file is read.
+
+## When a type needs its own code
+
+Only when its document has more levels than header, items and summary. Then it replaces `build_document`, and no other shared method. The 856 does this, because its items are in boxes and its boxes are in orders.
+
+## Add a type
+
+1. Look at real files. Write down where each field is, and where vendors differ.
+2. Copy `acknowledgement_855.rb` to `<name>_<type>.rb`, and change `DEFAULTS`.
+3. Require it in `lib/edi_scanner.rb`. If it has an error type of its own, add that to `ParseError::TYPES`.
+4. Add `test/<name>_<type>_test.rb` with made-up data. Test every field, a replaced rule, a cut-off file, a wrong count and a value that can't be read.
+5. Describe it in `README.md`: the table of classes, an example, and its fields. The example reads a made-up file in `test/fixtures`. Add a line to `CHANGELOG.md`, and the type to the gem's description.
+
+`test/parser_contract_test.rb` checks the shape of every type by itself, and `test/readme_test.rb` runs the README's examples. The job of each part and the direction of the arrows are checked in review.
+
+## The 832
+
+The 832 has its own engine: `engine.rb`, `field.rb`, `definition.rb`, `metadata_extractor.rb` and `analyzer.rb`. `catalog_832.rb` only gives it the same kind of class, and `catalog_splitter.rb` splits a file that holds several catalogs.
+
+It doesn't use `base/`, for two reasons:
+
+- The application describes the whole catalog itself, with options that no other type needs.
+- A catalog is one very large document, and `base/` keeps a whole document in memory. For a 34 MB catalog, `base/` needed about 660 MB and this engine 4 MB.
+
+## What we chose not to do
+
+| Not this | Because |
+| --- | --- |
+| Describe the full X12 standard | We need about 20 fields per type |
+| A registry that finds the parser for a file | The application knows which type it has |
+| Generated methods, such as `invoice.total` | Replacing a field needs plain data, and generated methods are hard to follow |
+| A type that inherits from another type | A change in one would change the other |
+| A shared engine for nested levels | Only the 856 has them |
+| Interfaces for other kinds of input | There is one kind: a file |

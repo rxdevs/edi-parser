@@ -210,6 +210,10 @@ result = EdiScanner.parse('file.edi', config: {
 1. **Index Mode**: `index: 3` extracts `elements[3]` from segment
 2. **Qualifier Mode**: `after_qualifier: "VC"` finds "VC" in segment and returns next element
 
+The first value found for a field wins. With `collect: true`, the field is a list of every value found.
+
+Separators come from your options first, then from `config:`, then from the file's header.
+
 ### Date Parsing
 
 Automatically parse date strings to Ruby `Date` objects:
@@ -345,6 +349,9 @@ end
 metadata = EdiScanner.extract_metadata('file.edi', {
   catalog_type: { segment: 'PID', index: 2 }
 }, scan_through_item: true, max_items: 1)
+
+# Leave out an item whose SKU was already read
+result = EdiScanner.parse('file.edi', config: config, skip_duplicates: true)
 ```
 
 By default, items contain extracted fields plus `:_errors` when present; consumers can shape results as needed.
