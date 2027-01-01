@@ -99,7 +99,7 @@ module EdiScanner
           add_to_lists(section, segment, parts, errors)
         end
 
-        check_line_count(transaction, parts[:summary][:line_count], items.size, errors)
+        check_count(:line_count, transaction, parts[:summary], items.size)
         Document.new(position: transaction.position, control_number: transaction.control_number,
                      header: parts[:header], items: items, summary: parts[:summary], errors: errors)
       end
@@ -138,13 +138,14 @@ module EdiScanner
         end
       end
 
-      def check_line_count(transaction, printed, actual, errors)
+      def check_count(field, transaction, summary, actual)
+        printed = summary[field]
         return if printed.nil? || printed == actual
 
-        source = @defaults[:summary][:line_count][:segment]
+        source = @defaults[:summary][field][:segment]
         line_number = transaction.segments.find { |segment| segment.id == source }.line_number
-        errors << ParseError.new(
-          error_type: :line_count_mismatch, segment_type: source, line_number: line_number,
+        transaction.errors << ParseError.new(
+          error_type: :"#{field}_mismatch", segment_type: source, line_number: line_number,
           expected: printed, actual: actual, message: "#{source} says #{printed}, read #{actual}"
         )
       end
