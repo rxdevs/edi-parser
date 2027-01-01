@@ -103,6 +103,14 @@ Checked in review:
 
 Everything from here on describes the 832 only.
 
+`EdiScanner::Catalog832` (`catalog_832.rb`) gives the 832 the same kind of class as the other types. It only calls `EdiScanner.each` and `EdiScanner.extract_metadata`, with the separators and item segment from one config. It has no defaults, because the application describes the whole catalog, and it runs none of the other types' checks. Keep it that thin.
+
+```ruby
+catalog = EdiScanner::Catalog832.new(config: config, skip_duplicates: true)
+catalog.extract_metadata(path, rules)
+catalog.each_item(path) { |item| ... }   # one item at a time
+```
+
 ### Architecture
 
 #### Simplified Data Flow
