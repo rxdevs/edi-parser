@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-# Every type follows the rules in AGENTS.md. A new one is checked here without a change to this file.
+# Every type follows docs/design.md. A new one is checked here without a change to this file.
 class ParserContractTest < Minitest::Test
   BASE = EdiScanner::Base::Parser
   OVERRIDES = EdiScanner::Base::Overrides
@@ -29,7 +29,7 @@ class ParserContractTest < Minitest::Test
     end
 
     define_method("test_#{number}_rules_are_plain_data") do
-      assert_predicate defaults, :frozen?
+      assert Ractor.shareable?(defaults), 'an application could change the defaults of every later parser'
       assert Marshal.dump(defaults), 'a lambda would raise here'
       sections.each_value.flat_map(&:to_a).each do |name, rule|
         assert_nil OVERRIDES.problem_with(rule, rule[:type]), name

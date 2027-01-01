@@ -63,6 +63,7 @@ module EdiScanner
       # Some vendors have no box level and print the box labels on the item.
       lists: { item: { boxes: :box } }
     }.freeze
+    Ractor.make_shareable(DEFAULTS) # freezes the inner rules too
 
     # What each HL holds. Another kind, such as a pallet, is not read, but the levels inside it are.
     LEVELS = { 'S' => :header, 'O' => :order, 'P' => :box, 'I' => :item }.freeze

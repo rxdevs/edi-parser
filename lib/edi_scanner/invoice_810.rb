@@ -61,5 +61,6 @@ module EdiScanner
       # Outside the lines, a charge or tax belongs to the whole invoice.
       lists: { item: { charges: :charge, taxes: :tax }, summary: { charges: :charge, taxes: :tax } }
     }.freeze
+    Ractor.make_shareable(DEFAULTS) # freezes the inner rules too
   end
 end

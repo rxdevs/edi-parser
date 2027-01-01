@@ -6,7 +6,7 @@ require 'date'
 module EdiScanner
   module Base
     # Shared by every type except the 832: reads a file's documents and the fields in them.
-    # A type is a class with DEFAULTS, such as Invoice810. The rules are in AGENTS.md.
+    # A type is a class with DEFAULTS, such as Invoice810. The design is in docs/design.md.
     class Parser
       DECIMAL = /\A[+-]?(\d+\.?\d*|\.\d+)\z/
       WHOLE_NUMBER = /\A[+-]?\d+\z/

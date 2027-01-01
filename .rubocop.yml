@@ -14,29 +14,39 @@ Layout/LineLength:
     - 'test/**/*'
 
 # Parsing code has inherent complexity - relax metrics
+# engine.rb is the 832's. It gets fixes only, so it keeps its size
 Metrics/MethodLength:
   Max: 45
+  Exclude:
+    - 'lib/edi_scanner/engine.rb'
 
 Metrics/AbcSize:
   Max: 35
   Exclude:
     - 'test/**/*'
+    - 'lib/edi_scanner/engine.rb'
 
 Metrics/CyclomaticComplexity:
   Max: 15
+  Exclude:
+    - 'lib/edi_scanner/engine.rb'
 
 Metrics/PerceivedComplexity:
   Max: 15
+  Exclude:
+    - 'lib/edi_scanner/engine.rb'
 
 Metrics/ClassLength:
   Max: 290
   Exclude:
     - 'test/**/*'
+    - 'lib/edi_scanner/engine.rb'
 
 Metrics/BlockLength:
   Max: 35
   Exclude:
     - 'test/**/*'
+    - 'lib/edi_scanner/engine.rb'
 
 # Allow parameter lists for Field initialization (all keyword args with defaults)
 Metrics/ParameterLists:
