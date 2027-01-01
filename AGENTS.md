@@ -71,7 +71,8 @@ An override replaces the whole default rule for that field, and the field keeps 
 2. Copy `invoice_810.rb` to `<name>_<type>.rb` and change `DEFAULTS`.
 3. Add one `require_relative` in `lib/edi_scanner.rb`.
 4. Add `test/<name>_<type>_test.rb` with made-up data.
-5. Run `bundle exec rake`. `test/parser_contract_test.rb` checks the new type by itself.
+5. Add its fields and an example to `README.md`. `test/readme_test.rb` runs the examples.
+6. Run `bundle exec rake`. `test/parser_contract_test.rb` checks the new type by itself.
 
 ### Rules
 
@@ -270,14 +271,8 @@ Standard segments:
 - `CTP` - Pricing (price type at position 2, value at position 3)
 - `DTM` - Date/time reference (qualifier at position 1, date at position 2)
 
-### Reference Implementation
-
-The existing parser at `/home/jay/Documents/projects/scriptserve/scriptserve-backend/app/services/edi/inventory_832/parsers/secondary/base_parser.rb` demonstrates patterns this gem simplifies:
-- Database-driven configuration → DSL block configuration
-- Template method hooks → Transform procs
-- Rails dependencies → Pure Ruby
-
 ## Test Fixtures
 
+- `test/fixtures/invoice.edi`, `acknowledgement.edi`, `ship_notice.edi` - Made-up files for the examples in `README.md`
 - `test/fixtures/standard_832.edi` - Valid file with 3 items, all fields present
 - `test/fixtures/missing_fields.edi` - Items with missing segments for error testing

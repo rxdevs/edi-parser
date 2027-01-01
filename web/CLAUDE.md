@@ -85,4 +85,4 @@ web/
 
 ## Pending Enhancement
 
-Client-side pagination for large result sets. Plan exists at `/home/jay/.claude/plans/web-pagination.md`.
+Client-side pagination for large result sets.
