@@ -18,7 +18,8 @@ module EdiScanner
       end
     end
 
-    # One document whose items are read from the file when the application asks for them. It keeps none.
+    # One document whose items are read from the file when the application asks for them. It keeps none,
+    # so they can be read only in the block that got the document.
     class StreamedDocument
       attr_reader :position, :control_number, :header
 
@@ -59,9 +60,17 @@ module EdiScanner
         !@finished.nil? && @finished.success?
       end
 
+      # Called after the block. The file goes on, so what comes next belongs to another document.
+      def close
+        @closed = true
+      end
+
       private
 
       def next_item
+        return if @finished
+        raise Error, 'Read the items in the block that got the document' if @closed
+
         item, _header, *place = @reading.next
         [item, *place]
       rescue StopIteration => e

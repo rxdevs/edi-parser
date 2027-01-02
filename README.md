@@ -93,7 +93,7 @@ problems                    # => []
 
 - Each item comes once, and a product that the file repeats comes back each time.
 - `errors` and `summary` are `nil` until the last item has been read, and `success?` is `false`. Only then is it known that a catalog was cut off.
-- You can stop halfway. The next catalog is still read from its start.
+- You can stop halfway. The next catalog is still read from its start. Items that you didn't read in the block can't be read later.
 - This works for every type. An 856 gives each item with its order and box.
 
 In an 855, each ordered line has the vendor's answers to it. A substitute is in the answer, so it never replaces what was ordered:

@@ -161,6 +161,28 @@ class Catalog832Test < Minitest::Test
     end
   end
 
+  # The file has moved on by then, so the items would be those of the next customer.
+  def test_a_catalog_can_not_be_read_after_its_block
+    kept = []
+    with_documents('832', [[BCT, LINE, LINE], [BCT, 'LIN**VC*OTHER', LINE]]) do |path|
+      EdiScanner::Catalog832.new.each_document(path, stream: true) do |catalog|
+        kept << catalog
+        assert_raises(EdiScanner::Error) { kept[0].items.to_a } if kept.size == 2
+      end
+    end
+
+    assert_raises(EdiScanner::Error) { kept[1].items.to_a }
+  end
+
+  def test_a_catalog_that_was_read_to_its_end_can_be_kept
+    kept = nil
+    with_documents('832', [[BCT, LINE, 'CTT*1']]) do |path|
+      EdiScanner::Catalog832.new.each_document(path, stream: true) { |catalog| (kept = catalog).items.to_a }
+    end
+
+    assert_equal [[], [], { line_count: 1 }], [kept.items.to_a, kept.errors, kept.summary]
+  end
+
   # An application's own StopIteration must not look like the end of the catalog.
   def test_an_error_in_the_application_is_raised
     with_documents('832', [[BCT, LINE, LINE]]) do |path|

@@ -63,7 +63,9 @@ module EdiScanner
         each_transaction(file_path) do |transaction|
           next yield(build_document(transaction)) unless stream
 
-          yield StreamedDocument.new(transaction, enum_for(:build_document, transaction))
+          document = StreamedDocument.new(transaction, enum_for(:build_document, transaction))
+          yield document
+          document.close
         end
       end
 
