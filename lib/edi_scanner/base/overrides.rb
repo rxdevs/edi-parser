@@ -9,7 +9,6 @@ module EdiScanner
       SETTINGS = %i[document_type item_segment summary_segments codes_start lists levels].freeze
       OPTIONS = %i[segment index after_qualifier qualifier type transform required].freeze
       OUTSIDE = %w[SE GE IEA].freeze # the end of a document, a group and a file
-      AROUND = %w[ISA GS].freeze # before every document, so only a header field can be there
 
       module_function
 
@@ -21,7 +20,7 @@ module EdiScanner
           raise ConfigurationError, "Unknown section #{section.inspect}" unless fields
           raise ConfigurationError, "#{section} needs a hash of fields" unless rules.is_a?(Hash)
 
-          rules.each { |name, rule| check(section, name, rule, fields) }
+          rules.each { |name, rule| check(section, name, rule, defaults) }
           result[section] = fields.merge(rules) { |_, default, rule| { **rule, type: type_for(rule, default) }.compact }
           check_one_segment(section, result)
         end
@@ -32,9 +31,10 @@ module EdiScanner
         default[:type] unless rule.key?(:transform) && default[:type] != :text
       end
 
-      def check(section, name, rule, fields)
-        problem = fields.key?(name) ? problem_with(rule, fields[name][:type]) : 'is not a field of this type'
-        problem ||= place_problem(section, rule) || transform_problem(rule) || required_problem(section, rule)
+      def check(section, name, rule, defaults)
+        default = defaults[section][name]
+        problem = default ? problem_with(rule, default[:type]) : 'is not a field of this type'
+        problem ||= place_problem(section, rule, defaults) || transform_problem(rule) || required_problem(section, rule)
         raise ConfigurationError, "#{section} #{name.inspect} #{problem}" if problem
       end
 
@@ -74,14 +74,34 @@ module EdiScanner
         end
       end
 
-      def place_problem(section, rule)
-        return if section == :header || !AROUND.include?(rule[:segment])
+      # Some segments are read in one part of the document only, so elsewhere a value would be nil in every file.
+      def place_problem(section, rule, defaults)
+        part = part_of(rule[:segment], defaults)
+        return if [nil, section].include?(part)
+        return if part != :header && defaults[:lists].fetch(part, {}).value?(section)
 
-        "can't be in #{rule[:segment]}, only a header field can"
+        "can't be in #{rule[:segment]}, only #{part == :item ? 'an item' : "a #{part}"} field can"
+      end
+
+      def part_of(segment, defaults)
+        return :header if Envelope::LEVELS.include?(segment)
+        return :item if segment == defaults[:item_segment]
+
+        :summary if defaults[:summary_segments].include?(segment)
       end
 
       def transform_problem(rule)
-        'needs a proc as its transform' if rule.key?(:transform) && !rule[:transform].respond_to?(:call)
+        return unless rule.key?(:transform)
+        return 'needs a proc as its transform' unless rule[:transform].respond_to?(:call)
+
+        'needs a transform that takes one value' unless takes_one_value?(rule[:transform])
+      end
+
+      # Only a lambda and a method refuse a wrong number of values. That would look like a problem in the file.
+      def takes_one_value?(transform)
+        return true if !transform.respond_to?(:arity) || (transform.is_a?(Proc) && !transform.lambda?)
+
+        [1, -1, -2].include?(transform.arity) # -1 and -2 also take more, or none
       end
 
       def required_problem(section, rule)

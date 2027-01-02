@@ -8,6 +8,10 @@ module EdiScanner
         elements.first
       end
 
+      def readable?
+        id.match?(Envelope::SEGMENT_ID)
+      end
+
       def [](index)
         value = elements[index]
         value unless value.nil? || value.empty?
@@ -87,22 +91,20 @@ module EdiScanner
       end
 
       def read_outside_transaction(segment)
-        if CLOSED_BY.key?(segment.id)
-          start(segment)
-        elsif CLOSED_BY.value?(segment.id)
-          finish(CLOSED_BY.key(segment.id), segment)
-        elsif @open.empty?
-          report_outside(segment)
-        end
+        return report_outside(segment) unless CLOSED_BY.key?(segment.id) || CLOSED_BY.value?(segment.id)
+
+        @outside_reported = false
+        CLOSED_BY.key?(segment.id) ? start(segment) : finish(CLOSED_BY.key(segment.id), segment)
       end
 
-      def each_segment_of_transaction(&)
-        @open.each_value(&) # the ISA, GS and ST, because a header field can be in them
+      def each_segment_of_transaction
+        # The ISA, GS and ST, because a header field can be in them. Copies, because the next document gets them too.
+        @open.each_value { |segment| yield segment.with(elements: segment.elements.map(&:dup)) }
         while (segment = next_segment)
           break if CLOSED_BY.key?(segment.id) || CLOSED_BY.value?(segment.id)
 
           @counts['ST'] += 1
-          check_id(segment)
+          @transaction.first_lines[segment.id] ||= segment.line_number
           yield segment
         end
         return finish('ST', segment) if segment&.id == 'SE'
@@ -186,20 +188,14 @@ module EdiScanner
         )
       end
 
-      def check_id(segment)
-        return @transaction.first_lines[segment.id] ||= segment.line_number if segment.id.match?(SEGMENT_ID)
-
-        @transaction.errors << ParseError.new(error_type: :invalid_format, line_number: segment.line_number,
-                                              message: "Can't read this segment's ID, so the segment was not read")
-      end
-
-      # Such as a second file joined to this one with other separators. Reported once, at its first segment.
+      # Such as a document without its ST, or a second file joined to this one with other separators.
+      # Reported once for each place, at its first segment. Between the ISA and the GS, a TA1 is allowed.
       def report_outside(segment)
-        return if @outside_reported
+        return if @outside_reported || (@open.key?('ISA') && !@open.key?('GS'))
 
         @outside_reported = true
-        @errors << ParseError.new(error_type: :invalid_format, line_number: segment.line_number,
-                                  message: 'Content outside an ISA and its IEA was not read')
+        @errors << ParseError.new(error_type: :unread_segment, line_number: segment.line_number,
+                                  message: 'Content outside a document was not read')
       end
 
       def errors_for(level)

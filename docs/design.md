@@ -66,7 +66,7 @@ A section holds one rule per field:
 - **Choosing the fields:** add one only if real files have it and an application needs it. Give it the name that the other types use for the same thing. Never guess what a code means. Ask.
 - **Choosing a default:** use what is right for most real files. When vendors disagree, a missing value is better than a wrong one, and the application sends its own rule.
 - **Every code:** an item also returns all its `codes`, because vendors differ in which one is their item number.
-- **Count:** a summary field named `line_count` is compared with the number of items.
+- **Count:** a summary field named `line_count` is compared with the number of items, as long as it is a number.
 
 An application can replace the rule of any field. It can't add a field. Its rule can also have a `transform`, a proc that makes the value from the text. And it can say that an item's field is `required`, to get an error on each item without it. `DEFAULTS` never has these two, because a type says what the file says, not what an application needs.
 
@@ -75,7 +75,8 @@ An application can replace the rule of any field. It can't add a field. Its rule
 - The same three methods, `parse`, `each_document` and `each_item`, and no others.
 - Memory doesn't grow with the number of lines, except for the values that the application asked for and the problems found.
 - Every document has `position`, `control_number`, `header`, `items`, `summary`, `errors` and `success?`.
-- A value that isn't in the file is `nil`. One that can't be read is `nil` and has an error. Only a name keeps its readable part, without an error.
+- A value that isn't in the file is `nil`. One that can't be read is `nil` and has an error. Only a name keeps its readable part, if it has one, without an error.
+- An item never gets a line that can belong to another one. After a line whose start is damaged, the rest of that item is skipped, and the item has an error.
 - Quantities and amounts are `BigDecimal`, never `Float`. Identifiers are text, so leading zeros stay.
 - Every line is kept, also a repeated one or one with quantity 0. Nothing is merged or dropped quietly.
 - Each item has the `errors` in its own lines. They are in the document's `errors` too.

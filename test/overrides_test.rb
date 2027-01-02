@@ -162,6 +162,14 @@ class OverridesTest < Minitest::Test
     assert_equal [:line_count_mismatch, 'TDS', 3, 1], [error.error_type, error.segment_type, error.expected, error.actual]
   end
 
+  # A message never has text from the file, and only a number can be compared.
+  def test_a_count_that_a_proc_made_into_text_is_not_compared
+    parser = EdiScanner::Invoice810.new(summary: { line_count: { segment: 'CTT', index: 1, transform: ->(text) { text } } })
+    invoice = parse_documents(parser, ['IT1*1*1*EA*5', 'CTT*PRIVATE']).documents[0]
+
+    assert_equal ['PRIVATE', []], [invoice.summary[:line_count], invoice.errors]
+  end
+
   def test_an_override_never_changes_the_next_parser
     before = Marshal.dump(DEFAULTS)
     invoice(header: { customer_account: { segment: 'REF', index: 1 } }, item: { sku: { segment: 'IT1', index: 1 } })
@@ -188,6 +196,8 @@ class OverridesTest < Minitest::Test
       { segment: 'IT1*', index: 7 } => 'needs a segment in the document, such as REF',
       { segment: 'SE', index: 1 } => 'needs a segment in the document, such as REF',
       { segment: 'GS', index: 3 } => "can't be in GS, only a header field can",
+      { segment: 'ST', index: 2 } => "can't be in ST, only a header field can",
+      { segment: 'TDS', index: 1 } => "can't be in TDS, only a summary field can",
       { segment: :IT1, index: 7 } => 'needs a segment in the document, such as REF',
       { segment: 'IT1' } => 'needs index or after_qualifier, not both',
       { segment: 'IT1', index: 7, after_qualifier: 'VN' } => 'needs index or after_qualifier, not both',
@@ -195,10 +205,37 @@ class OverridesTest < Minitest::Test
       { segment: 'IT1', index: 0 } => 'needs an index from 1',
       { segment: 'IT1', index: 7, transform: :upcase } => 'needs a proc as its transform',
       { segment: 'IT1', index: 7, transform: nil } => 'needs a proc as its transform',
+      { segment: 'IT1', index: 7, transform: ->(text, _line) { text } } => 'needs a transform that takes one value',
+      { segment: 'IT1', index: 7, transform: -> { 'A' } } => 'needs a transform that takes one value',
       { segment: 'IT1', after_qualifier: nil } => 'has a blank after_qualifier',
       { segment: 'IT1', after_qualifier: ['VN', ''] } => 'has a blank after_qualifier',
       { segment: 'IT1', after_qualifier: [] } => 'has a blank after_qualifier'
     }.each { |rule, problem| assert_refused "item :sku #{problem}", item: { sku: rule } }
+  end
+
+  # The first line starts the items, and the total ends them. So these would be nil in every file.
+  def test_refuses_a_segment_that_is_read_in_another_part
+    assert_refused "header :order_number can't be in IT1, only an item field can", header: { order_number: { segment: 'IT1', index: 1 } }
+    assert_refused "header :order_number can't be in TDS, only a summary field can", header: { order_number: { segment: 'TDS', index: 1 } }
+    assert_refused "summary :total can't be in IT1, only an item field can", summary: { total: { segment: 'IT1', index: 4 } }
+    assert_refused "summary :total can't be in ST, only a header field can", summary: { total: { segment: 'ST', index: 2 } }
+  end
+
+  # An invoice has charges too, but only an ordered line has answers.
+  def test_a_part_can_be_in_the_segments_of_what_it_belongs_to
+    charge = ->(segment) { DEFAULTS[:charge].transform_values { { segment: segment, index: 2 } } }
+
+    assert_equal [1, 1], [invoice(charge: charge['IT1']).items[0][:charges].size, invoice(charge: charge['TDS']).summary[:charges].size]
+    error = assert_raises(EdiScanner::ConfigurationError) do
+      EdiScanner::Acknowledgement855.new(answer: { status: { segment: 'CTT', index: 1 } })
+    end
+    assert_equal "answer :status can't be in CTT, only a summary field can", error.message
+  end
+
+  def test_takes_every_proc_that_can_take_one_value
+    [:strip.to_proc, method(:String), proc { |text, _line| text }, ->(text, _line = nil) { text }, ->(*texts) { texts[0] }].each do |transform|
+      assert_equal 'VENDOR', sku(after_qualifier: 'VN', transform: transform)
+    end
   end
 
   def test_refuses_a_condition_that_can_not_work

@@ -38,6 +38,7 @@ class ParserContractTest < Minitest::Test
         assert_includes TYPES, rule[:type], name
         refute rule.key?(:required), 'only an application knows what it needs'
       end
+      sections.each { |section, rules| rules.each { |name, rule| assert_nil OVERRIDES.place_problem(section, rule, defaults), name } }
     end
 
     # One document can be a whole catalog, so neither a line nor a finished item may stay in memory.
@@ -96,6 +97,26 @@ class ParserContractTest < Minitest::Test
         assert_equal [[:quantity], [], [:quantity]], found
         assert_equal [rules[:header].keys[0], :quantity, :quantity, rules[:summary].keys[0]], at_the_end.map(&:field_name).compact
       end
+    end
+
+    # The damaged line can be the start of the next item. Then the lines after it aren't those of this one.
+    define_method("test_#{number}_gives_an_item_no_lines_after_a_damaged_one") do
+      parser_with_quantity = parser.new(item: { quantity: { segment: 'ZZ1', index: 1 } })
+      start = defaults[:item_segment]
+      body = ['HL*1**I', "#{start}*1*1", "H\xFFL*2**I", "#{start[0, 2]}\xFF*2*1", 'ZZ1*5', 'HL*3**I', "#{start}*3*1", 'ZZ1*6']
+      items = parse_documents(parser_with_quantity, body).documents[0].items
+
+      assert_equal([nil, 6], items.map { |item| item[:quantity] })
+      assert_equal [6], items[0][:errors].select { |error| error.error_type == :unread_segment }.map(&:line_number).first(1)
+      assert_empty(items[1][:errors].select { |error| error.error_type == :unread_segment })
+    end
+
+    define_method("test_#{number}_documents_share_no_text") do
+      field = sections[:header].find { |_name, rule| rule[:type].nil? }.first
+      change = ->(text) { text << '-X' }
+      result = parse_documents(parser.new(header: { field => { segment: 'ISA', index: 6, transform: change } }), [], [])
+
+      assert_equal(%w[SENDER-X SENDER-X], result.documents.map { |document| document.header[field] })
     end
 
     define_method("test_#{number}_streams_the_same_document") do

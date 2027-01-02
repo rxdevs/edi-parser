@@ -174,6 +174,24 @@ class Catalog832Test < Minitest::Test
     assert_raises(EdiScanner::Error) { kept[1].items.to_a }
   end
 
+  def test_a_catalog_can_not_be_read_after_leaving_its_block
+    with_documents('832', [[BCT, LINE, LINE]]) do |path|
+      catalog = EdiScanner::Catalog832.new.to_enum(:each_document, path, stream: true).first # stops after the first one
+
+      assert_raises(EdiScanner::Error) { catalog.items.to_a }
+    end
+  end
+
+  # The second LIN is damaged. Its price must not become a price of the first product.
+  def test_a_product_never_gets_the_price_of_a_damaged_one
+    catalog = parse_documents(EdiScanner::Catalog832.new, [BCT, LINE, "L\xFFIN**VC*SKU2", PRICE, 'LIN**VC*SKU3', 'CTP**INV*3', 'CTT*3']).documents[0]
+
+    assert_equal([['SKU1', nil, []], ['SKU3', BigDecimal(3), [BigDecimal(3)]]],
+                 catalog.items.map { |item| [item[:sku], item[:price], item[:prices].map { |price| price[:amount] }] })
+    assert_equal([%i[unread_segment], []], catalog.items.map { |item| item[:errors].map(&:error_type) })
+    assert_equal(%i[unread_segment line_count_mismatch], catalog.errors.map(&:error_type))
+  end
+
   def test_a_catalog_that_was_read_to_its_end_can_be_kept
     kept = nil
     with_documents('832', [[BCT, LINE, 'CTT*1']]) do |path|
@@ -225,6 +243,14 @@ class Catalog832Test < Minitest::Test
     assert_equal ['NAME', nil, nil, nil], item.values_at(:name, :price, :quantity, :expiration_date)
     assert_equal(%w[CTP-price CTP-amount N9-quantity DTM-expiration_date CTT-line_count],
                  catalog.errors.map { |error| "#{error.segment_type}-#{error.field_name}" })
+  end
+
+  # A later line can still have a good name.
+  def test_a_name_without_a_readable_part_is_nil_with_an_error
+    item = parse_documents(EdiScanner::Catalog832.new, [BCT, LINE, "PID*F****\xFF \xFF", 'PID*F****NAME']).documents[0].items[0]
+
+    assert_equal ['NAME', %i[name text]], [item[:name], item[:errors].map(&:field_name)]
+    assert_equal([nil, 'NAME'], item[:descriptions].map { |description| description[:text] })
   end
 
   def test_wrong_line_count

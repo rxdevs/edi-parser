@@ -210,6 +210,7 @@ Each error has an `error_type`, `message`, `segment_type` and `line_number`, and
 | `error_type` | Meaning |
 |--------------|---------|
 | `missing_segment` | A start or an end is missing. The file is often cut off |
+| `unread_segment` | A line that was not read, because its start is damaged or it is outside a document. In an item, the rest of the item isn't read either: those lines can belong to the next one |
 | `segment_count_mismatch`, `document_count_mismatch`, `group_count_mismatch` | The file says it has more or fewer parts than were read |
 | `line_count_mismatch`, `level_count_mismatch` | The same, for the lines of an 810, 832 or 855 and the levels of an 856 |
 | `control_number_mismatch` | A start and an end don't belong together |
@@ -217,6 +218,8 @@ Each error has an `error_type`, `message`, `segment_type` and `line_number`, and
 | `missing_value` | An item doesn't have a value that your rule requires. The file itself can be complete |
 | `missing_order` | In an 856, a box or an item whose order isn't there. The item is still in `notice.items` |
 | `wrong_document_type` | Another type of document is in between |
+
+After `missing_segment`, `unread_segment` or a count that doesn't match, items can be missing. Look for these before you treat a catalog as complete. The others are about a value or a number.
 
 Only a file with nothing but other types raises an error:
 

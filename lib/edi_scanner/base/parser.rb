@@ -66,7 +66,8 @@ module EdiScanner
 
           document = StreamedDocument.new(transaction, enum_for(:build_document, transaction))
           yield document
-          document.close
+        ensure
+          document&.close
         end
       end
 
@@ -132,8 +133,10 @@ module EdiScanner
         section = :header
 
         transaction.segments.each do |segment|
-          section = next_section(segment, section)
+          section = next_section(segment, readable_section(segment, section, errors))
           finish_item(parts, errors, &) unless section == :item
+          next unless section
+
           if segment.id == @defaults[:item_segment]
             finish_item(parts, errors, &)
             parts[:item] = new_item(segment, count += 1, errors)
@@ -171,6 +174,18 @@ module EdiScanner
         end
         errors.concat(missing.map { |name, rule| missing_error(name, rule, parts[:item_line]) })
         errors.drop(parts[:first_error])
+      end
+
+      # An unreadable segment in an item can be the start of the next one. So nil until the next start that can be
+      # read: for the lines in between, no value is better than one on the wrong item.
+      def readable_section(segment, section, errors)
+        return section if segment.readable?
+
+        errors << ParseError.new(
+          error_type: :unread_segment, line_number: segment.line_number,
+          message: "Can't read this segment's ID, so it was not read. In an item, the rest of the item wasn't either"
+        )
+        section if %i[header summary].include?(section)
       end
 
       def next_section(segment, section)
@@ -216,9 +231,10 @@ module EdiScanner
         @defaults.dig(:levels, entry, :holds)&.include?(segment.id) || @lists.dig(entry, segment.id)
       end
 
+      # An application's proc can make something else of the count, which can't be compared.
       def check_count(field, transaction, summary, actual, errors)
         printed = summary[field]
-        return if printed.nil? || printed == actual
+        return if !printed.is_a?(Numeric) || printed == actual
 
         source = @defaults[:summary][field][:segment]
         errors << ParseError.new(
@@ -270,7 +286,7 @@ module EdiScanner
         when :cents then BigDecimal(text) / 100 if text.match?(WHOLE_NUMBER)
         when :integer then text.to_i if text.match?(WHOLE_NUMBER)
         when :date then Date.strptime(text, '%Y%m%d') if text.match?(DATE)
-        when :text then text.delete(INVALID_BYTE) # a name is still useful without it
+        when :text then text.delete(INVALID_BYTE)[/\S.*/m] # a name is still useful without it
         else text unless text.include?(INVALID_BYTE)
         end
       end

@@ -374,7 +374,7 @@ class Invoice810Test < Minitest::Test
     result = parse_content(complete + complete.tr('*', '|'))
 
     assert_equal 1, result.documents.size
-    assert_equal [[:invalid_format, nil, nil]], summarize(result.errors)
+    assert_equal [[:unread_segment, nil, nil]], summarize(result.errors)
     assert_equal 9, result.errors[0].line_number
     refute_predicate parse_content(complete + complete.tr('~', "\n")), :success?
   end
@@ -384,7 +384,7 @@ class Invoice810Test < Minitest::Test
 
     assert_predicate parse_content(complete), :success?
     ['IS', '*IT1*1*2~'].each do |rest|
-      assert_equal [[:invalid_format, nil, nil]], summarize(parse_content(complete + rest).errors), rest
+      assert_equal [[:unread_segment, nil, nil]], summarize(parse_content(complete + rest).errors), rest
     end
     assert_predicate parse_content("#{complete}\r\n~\n"), :success?
   end
@@ -401,8 +401,20 @@ class Invoice810Test < Minitest::Test
     result = parse_segments([ISA, GS, BIG, LINE, 'SE*4*0001', 'GE*1*77', 'IEA*1*000000001'])
 
     assert_empty result.documents
-    assert_equal [[:missing_segment, nil, 'ST'], [:document_count_mismatch, nil, 'GE'], [:missing_segment, nil, 'ST']],
-                 summarize(result.errors)
+    assert_equal [[:unread_segment, nil, nil], [:missing_segment, nil, 'ST'], [:document_count_mismatch, nil, 'GE'],
+                  [:missing_segment, nil, 'ST']], summarize(result.errors)
+  end
+
+  def test_lines_between_two_invoices_are_reported_once_for_each_place
+    result = parse_segments([ISA, GS, LINE, *invoice(BIG, LINE), LINE, NAME, *invoice(BIG, LINE, number: '0002'), LINE, 'GE*2*77', 'IEA*1*000000001'])
+
+    assert_equal([1, 1], result.documents.map { |document| document.items.size })
+    assert_equal([[:unread_segment, 3], [:unread_segment, 8], [:unread_segment, 14]], result.errors.map { |error| [error.error_type, error.line_number] })
+  end
+
+  # The standard allows a TA1 there, which says that an earlier file has arrived.
+  def test_a_line_between_the_isa_and_the_gs_is_not_a_problem
+    assert_predicate parse_segments([ISA, 'TA1*000000001*270101*1200*A*000', GS, *invoice(BIG, LINE), 'GE*1*77', 'IEA*1*000000001']), :success?
   end
 
   # Files that are not an 810
@@ -479,9 +491,17 @@ class Invoice810Test < Minitest::Test
     ["IT\xFF1*1*2*EA*5", "S\xFFAC*C*D240***250", '*IT1*1*2*EA*5'].each do |segment|
       result = parse(invoice(BIG, segment, TDS), invoice(BIG, LINE, number: '0002'))
 
-      assert_equal [[:invalid_format, nil, nil]], summarize(result.documents[0].errors), segment.inspect
+      assert_equal [[:unread_segment, nil, nil]], summarize(result.documents[0].errors), segment.inspect
       assert_predicate result.documents[1], :success?, segment.inspect
     end
+  end
+
+  # Only an item ends there. The header and the summary have no next one that the lines could belong to.
+  def test_the_header_and_the_summary_go_on_after_a_damaged_line
+    invoice = only_invoice("N\xFF1*BY*X", BIG, LINE, TDS, "C\xFFTT*1", 'SAC*C*D240***250')
+
+    assert_equal ['INV001', 1, 1], [invoice.header[:invoice_number], invoice.items.size, invoice.summary[:charges].size]
+    assert_equal [%i[unread_segment] * 2, []], [invoice.errors.map(&:error_type), invoice.items[0][:errors]]
   end
 
   def test_keeps_utf8_text_and_drops_invalid_bytes

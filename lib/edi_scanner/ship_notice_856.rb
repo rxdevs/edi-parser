@@ -80,6 +80,7 @@ module EdiScanner
       section = :header
 
       transaction.segments.each do |segment|
+        section = readable_section(segment, section, errors)
         if segment.id == 'HL'
           finish_item(parts, errors, &)
           section = start_level(segment, parts, levels, counts, errors)
