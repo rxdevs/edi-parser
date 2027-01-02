@@ -61,6 +61,13 @@ class ParserContractTest < Minitest::Test
       assert_equal(%w[SENDER SENDER], result.documents.map { |document| document.header[field] })
     end
 
+    define_method("test_#{number}_takes_a_proc_for_a_value") do
+      rule = { segment: defaults[:item_segment], index: 1, transform: ->(text) { "SKU-#{text}" } }
+      with_documents(number, [['HL*1**I', "#{defaults[:item_segment]}*7*1"]]) do |path|
+        assert_equal(['SKU-7'], parser.new(item: { sku: rule }).to_enum(:each_item, path).map { |item, *| item[:sku] })
+      end
+    end
+
     define_method("test_#{number}_lists_name_real_sections") do
       assert_empty defaults[:lists].flat_map { |part, lists| [part, *lists.values] } - sections.keys
       assert_empty defaults.fetch(:levels, {}).keys - defaults[:lists].each_value.flat_map(&:values)

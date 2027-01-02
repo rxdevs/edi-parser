@@ -4,6 +4,8 @@ require 'test_helper'
 require 'tempfile'
 
 class OverridesTest < Minitest::Test
+  include TestHelper
+
   DEFAULTS = EdiScanner::Invoice810::DEFAULTS
   SEGMENTS = [
     "ISA*00*#{' ' * 10}*00*#{' ' * 10}*ZZ*#{'SENDER'.ljust(15)}*ZZ*#{'RECEIVER'.ljust(15)}*270101*1200*U*00401*000000001*0*P*>",
@@ -79,6 +81,46 @@ class OverridesTest < Minitest::Test
                  invoice(charge: charge).items[0][:charges]
   end
 
+  # The proc gets the text from the file, so it can read a form that the field's own type can't.
+  def test_a_proc_makes_the_value_from_the_text
+    changed = invoice(header: { invoice_date: { segment: 'BIG', index: 1, transform: ->(text) { Date.strptime(text, '%Y%d%m') } } },
+                      item: { price: { segment: 'IT1', index: 4, transform: ->(text) { "$#{text}" } } },
+                      charge: { amount: { segment: 'SAC', index: 5, transform: :to_i.to_proc } })
+
+    assert_equal [Date.new(2027, 1, 1), '$10.50', 150],
+                 [changed.header[:invoice_date], changed.items[0][:price], changed.items[0][:charges][0][:amount]]
+    assert_predicate changed, :success?
+  end
+
+  def test_a_proc_that_gives_nil_leaves_the_field_to_a_later_line
+    skip_first = ->(text) { text unless text.end_with?('92') }
+
+    assert_equal 'SHOP91', account(segment: 'N1', index: 4, qualifier: { index: 1, value: 'ST' }, transform: skip_first)
+    assert_nil sku(after_qualifier: 'VN', transform: ->(_text) {})
+    assert_predicate invoice(item: { sku: { segment: 'IT1', index: 7, transform: ->(_text) {} } }), :success?
+  end
+
+  # Date, BigDecimal and Integer raise an ArgumentError for a text that they can't read.
+  def test_a_proc_that_can_not_read_the_text_is_a_problem_in_the_file
+    changed = invoice(item: { price: { segment: 'IT1', index: 3, transform: ->(text) { BigDecimal(text) } } })
+
+    assert_nil changed.items[0][:price]
+    assert_equal([%i[invalid_format price]], changed.errors.map { |error| [error.error_type, error.field_name] })
+  end
+
+  def test_a_mistake_in_a_proc_is_raised
+    assert_raises(NoMethodError) { invoice(item: { sku: { segment: 'IT1', index: 7, transform: ->(text) { text.no_such_method } } }) }
+  end
+
+  def test_a_proc_never_gets_a_damaged_value
+    read = []
+    keep = ->(text) { read.push(text).last }
+    rules = { sku: { segment: 'IT1', index: 7, transform: keep }, name: { segment: 'PID', index: 5, transform: keep } }
+    with_documents('810', [["IT1*1*2*EA*1**VN*12\xFF34", "PID*F****NA\xFFME"]]) { |path| EdiScanner::Invoice810.new(item: rules).parse(path) }
+
+    assert_equal ['NAME'], read
+  end
+
   def test_the_line_count_can_come_from_another_segment
     error = invoice(summary: { line_count: { segment: 'TDS', index: 2 } }).errors[0]
 
@@ -116,6 +158,8 @@ class OverridesTest < Minitest::Test
       { segment: 'IT1', index: 7, after_qualifier: 'VN' } => 'needs index or after_qualifier, not both',
       { segment: 'IT1', index: '7' } => 'needs an index from 1',
       { segment: 'IT1', index: 0 } => 'needs an index from 1',
+      { segment: 'IT1', index: 7, transform: :upcase } => 'needs a proc as its transform',
+      { segment: 'IT1', index: 7, transform: nil } => 'needs a proc as its transform',
       { segment: 'IT1', after_qualifier: nil } => 'has a blank after_qualifier',
       { segment: 'IT1', after_qualifier: ['VN', ''] } => 'has a blank after_qualifier',
       { segment: 'IT1', after_qualifier: [] } => 'has a blank after_qualifier'

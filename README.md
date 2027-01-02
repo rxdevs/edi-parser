@@ -163,8 +163,22 @@ parser.parse('invoice.edi').documents.first.header[:customer_account]   # => 'SH
 | `index` | The place of the value in it, from 1 |
 | `after_qualifier` | Instead of `index`: the code that comes before the value, such as `VN`. In a list, the first one found wins |
 | `qualifier` | Read the segment only if it has this value at this place. In a list, all must match |
+| `transform` | A proc that gets the text from the file and returns the value you want |
 
-Your rule replaces the whole default rule, and the field keeps its type. A rule that can't work raises `EdiScanner::ConfigurationError` before any file is read.
+Your rule replaces the whole default rule, and the field keeps its type unless you send a `transform`. A rule that can't work raises `EdiScanner::ConfigurationError` before any file is read.
+
+A `transform` makes the value itself, so it can also read a date or an amount that a vendor writes in its own way:
+
+```ruby
+dashes = ->(text) { text.sub(/\A(\d{5})(\d{4})(\d{2})\z/, '\1-\2-\3') }
+parser = EdiScanner::Invoice810.new(item: { ndc: { segment: 'IT1', after_qualifier: 'N4', transform: dashes } })
+
+parser.parse('invoice.edi').documents.first.items.first[:ndc]   # => '00000-0000-01'
+```
+
+- It isn't called for a value that is missing or damaged.
+- If it returns `nil`, a later line can still fill the field. So `NONE` can become `nil`.
+- If it raises an `ArgumentError`, as `Date.strptime` and `BigDecimal` do for a text they can't read, the value is `nil` and has an error. Any other error is a mistake in the proc, so it is raised.
 
 ### Problems in a file
 

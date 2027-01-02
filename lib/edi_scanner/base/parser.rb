@@ -20,6 +20,10 @@ module EdiScanner
       #   EdiScanner::Invoice810.new(
       #     header: { customer_account: { segment: 'N1', index: 4, qualifier: { index: 1, value: 'ST' } } }
       #   )
+      # @example Make the value yourself, from the text in the file
+      #   EdiScanner::Invoice810.new(
+      #     item: { ndc: { segment: 'IT1', after_qualifier: 'N4', transform: ->(text) { text unless text == 'NONE' } } }
+      #   )
       # @raise [ConfigurationError] when a section, field or option is unknown, or a rule can't work
       #
       def initialize(**overrides)
@@ -206,8 +210,12 @@ module EdiScanner
           text = find_text(rule, segment)
           next if text.nil?
 
-          values[name] = convert(text, rule[:type])
-          errors << unreadable_error(name, segment) if values[name].nil?
+          value = convert(text, rule[:type])
+          next errors << unreadable_error(name, segment) if value.nil?
+
+          values[name] = rule[:transform] ? rule[:transform].call(value) : value
+        rescue ArgumentError # how Date, BigDecimal and Integer say that they can't read a text
+          errors << unreadable_error(name, segment)
         end
         values
       end
@@ -230,7 +238,7 @@ module EdiScanner
         pairs.reject { |code, value| code.empty? || value.to_s.empty? }
       end
 
-      # Returns nil when the text is not a valid value of that type.
+      # Returns nil when the text is not a valid value of that type. A date that doesn't exist raises.
       def convert(text, type)
         case type
         when :decimal then BigDecimal(text) if text.match?(DECIMAL)
@@ -240,8 +248,6 @@ module EdiScanner
         when :text then text.delete(INVALID_BYTE) # a name is still useful without it
         else text unless text.include?(INVALID_BYTE)
         end
-      rescue Date::Error
-        nil
       end
 
       def unreadable_error(name, segment)

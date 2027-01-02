@@ -67,7 +67,7 @@ A section holds one rule per field:
 - **Every code:** an item also returns all its `codes`, because vendors differ in which one is their item number.
 - **Count:** a summary field named `line_count` is compared with the number of items.
 
-An application can replace the rule of any field. It can't add a field.
+An application can replace the rule of any field. It can't add a field. Its rule can also have a `transform`, a proc that makes the value from the text. `DEFAULTS` never has one, because a type says what the file says.
 
 ## What every type promises
 

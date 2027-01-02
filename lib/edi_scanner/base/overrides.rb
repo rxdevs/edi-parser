@@ -7,7 +7,7 @@ module EdiScanner
     module Overrides
       # What a type is. Everything else in DEFAULTS is a section of fields that an application can override.
       SETTINGS = %i[document_type item_segment summary_segments codes_start lists levels].freeze
-      OPTIONS = %i[segment index after_qualifier qualifier type].freeze
+      OPTIONS = %i[segment index after_qualifier qualifier type transform].freeze
       OUTSIDE = %w[SE GE IEA].freeze # the end of a document, a group and a file
       AROUND = %w[ISA GS].freeze # before every document, so only a header field can be there
 
@@ -22,14 +22,19 @@ module EdiScanner
           raise ConfigurationError, "#{section} needs a hash of fields" unless rules.is_a?(Hash)
 
           rules.each { |name, rule| check(section, name, rule, fields) }
-          result[section] = fields.merge(rules) { |_, default, rule| { **rule, type: default[:type] }.compact }
+          result[section] = fields.merge(rules) { |_, default, rule| { **rule, type: type_for(rule, default) }.compact }
           check_one_segment(section, result)
         end
       end
 
+      # A proc gets the text from the file and makes the value itself. A name is still cleaned first.
+      def type_for(rule, default)
+        default[:type] unless rule.key?(:transform) && default[:type] != :text
+      end
+
       def check(section, name, rule, fields)
         problem = fields.key?(name) ? problem_with(rule, fields[name][:type]) : 'is not a field of this type'
-        problem ||= place_problem(section, rule)
+        problem ||= place_problem(section, rule) || transform_problem(rule)
         raise ConfigurationError, "#{section} #{name.inspect} #{problem}" if problem
       end
 
@@ -73,6 +78,10 @@ module EdiScanner
         return if section == :header || !AROUND.include?(rule[:segment])
 
         "can't be in #{rule[:segment]}, only a header field can"
+      end
+
+      def transform_problem(rule)
+        'needs a proc as its transform' if rule.key?(:transform) && !rule[:transform].respond_to?(:call)
       end
 
       # Each SAC is one charge, so a charge read from two segments would become two charges,
