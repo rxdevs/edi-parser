@@ -513,6 +513,23 @@ class Invoice810Test < Minitest::Test
     assert_equal [%i[unread_segment] * 2, []], [invoice.errors.map(&:error_type), invoice.items[0][:errors]]
   end
 
+  # Plain text is read in a faster way. The result must not show which way it was.
+  def test_every_text_is_utf8
+    items = only_invoice(BIG, LINE, 'PID*F**** PLAIN ', "IT1**1*EA*5**VN*SKU2*ZZ* \u00B5 ", "PID*F**** 5 \u00B5g ").items
+    texts = items.flat_map { |item| [item[:sku], item[:name], *item[:codes].flatten] }
+
+    assert_equal(['PLAIN', "5 \u00B5g", "\u00B5"], [items[0][:name], items[1][:name], items[1][:codes].to_h['ZZ']])
+    assert_equal [Encoding::UTF_8], texts.map(&:encoding).uniq
+  end
+
+  def test_separators_that_are_not_plain_text
+    segments = [ISA, GS, *invoice(BIG, LINE, "PID*F****5 \u00B5g", TDS), 'GE*1*77', 'IEA*1*000000001']
+    result = parse_content(segments.map { |segment| segment.b.tr('*', "\xA7".b) + "\xB6".b }.join)
+
+    assert_equal ['SKU1', "5 \u00B5g"], result.documents[0].items[0].values_at(:sku, :name)
+    assert_predicate result, :success?
+  end
+
   # With a damaged separator, the rest of the file looks like one segment. That must not end up in memory.
   def test_a_segment_that_is_too_long_is_skipped_and_reported
     invoice = only_invoice(BIG, LINE, "PID*F****#{'A' * 99_000}", LINE, "PID*F****#{'A' * 350_000}", NAME, 'IT1**1*EA*X**VN*SKU3', TDS)

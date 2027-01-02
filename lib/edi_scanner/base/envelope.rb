@@ -3,9 +3,14 @@
 module EdiScanner
   module Base
     # One segment. segment[1] is the value after the segment ID, or nil when it is blank.
-    Segment = Data.define(:elements, :line_number) do
-      def id
-        elements.first
+    class Segment
+      attr_reader :id, :elements, :line_number
+
+      def initialize(elements, line_number)
+        @id = elements.first
+        @elements = elements
+        @line_number = line_number
+        freeze
       end
 
       def readable?
@@ -86,20 +91,20 @@ module EdiScanner
         while (raw = @file.gets(@ending, LONGEST_SEGMENT))
           return skip_long_segment if raw.bytesize >= LONGEST_SEGMENT && !raw.end_with?(@ending)
 
-          elements = raw.chomp(@ending).split(@separator, -1)
-          elements.each do |element|
-            element.force_encoding(Encoding::UTF_8)
-            element.scrub! unless raw.ascii_only? # slow, and plain text has no invalid bytes
-            element.strip!
-          end
-          return Segment.new(elements: elements, line_number: @file.lineno) unless elements.all?(&:empty?)
+          raw.chomp!(@ending)
+          elements = if raw.ascii_only? # no invalid bytes, so the whole segment can become UTF-8 before it is split
+                       raw.force_encoding(Encoding::UTF_8).split(@separator, -1).each(&:strip!)
+                     else
+                       raw.split(@separator, -1).each { |element| element.force_encoding(Encoding::UTF_8).scrub!.strip! }
+                     end
+          return Segment.new(elements, @file.lineno) unless elements.all?(&:empty?)
         end
       end
 
       # Keeps nothing of it, not even its ID. So it is reported like any other segment that can't be read.
       def skip_long_segment
         nil while @file.gets(@ending, LONGEST_SEGMENT)&.end_with?(@ending) == false
-        Segment.new(elements: [''], line_number: @file.lineno)
+        Segment.new([''], @file.lineno)
       end
 
       def read_outside_transaction(segment)
@@ -111,7 +116,7 @@ module EdiScanner
 
       def each_segment_of_transaction
         # The ISA, GS and ST, because a header field can be in them. Copies, because the next document gets them too.
-        @open.each_value { |segment| yield segment.with(elements: segment.elements.map(&:dup)) }
+        @open.each_value { |segment| yield Segment.new(segment.elements.map(&:dup), segment.line_number) }
         while (segment = next_segment)
           break if CLOSED_BY.key?(segment.id) || CLOSED_BY.value?(segment.id)
           # A second one starts another document, perhaps another customer's, and the lines between the two are lost.
