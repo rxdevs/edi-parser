@@ -24,6 +24,10 @@ module EdiScanner
       #
       def initialize(**overrides)
         @defaults = Overrides.apply(self.class::DEFAULTS, overrides)
+        # By segment, so that a segment without a rule costs almost nothing.
+        @rules = @defaults.except(*Overrides::SETTINGS).transform_values do |fields|
+          fields.group_by { |_name, rule| rule[:segment] }
+        end
       end
 
       # Reads the whole file and returns every document. For a large file, use each_document or each_item.
@@ -183,8 +187,8 @@ module EdiScanner
 
       # Fills values from one segment. The first value found for a field wins.
       def read_fields(section, segment, values, errors)
-        @defaults[section].each do |name, rule|
-          next unless rule[:segment] == segment.id && values[name].nil?
+        @rules[section][segment.id]&.each do |name, rule|
+          next unless values[name].nil?
 
           text = find_text(rule, segment)
           next if text.nil?

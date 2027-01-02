@@ -77,7 +77,11 @@ module EdiScanner
 
         while (raw = @file.gets(@ending))
           elements = raw.chomp(@ending).split(@separator, -1)
-          elements.map! { |element| element.force_encoding(Encoding::UTF_8).scrub.strip }
+          elements.each do |element|
+            element.force_encoding(Encoding::UTF_8)
+            element.scrub! unless raw.ascii_only? # slow, and plain text has no invalid bytes
+            element.strip!
+          end
           return Segment.new(elements: elements, line_number: @file.lineno) unless elements.all?(&:empty?)
         end
       end
