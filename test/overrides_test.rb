@@ -108,6 +108,12 @@ class OverridesTest < Minitest::Test
     assert_equal([%i[invalid_format price]], changed.errors.map { |error| [error.error_type, error.field_name] })
   end
 
+  def test_a_proc_can_not_change_the_codes
+    item = invoice(item: { sku: { segment: 'IT1', after_qualifier: 'VN', transform: ->(text) { text << '-X' } } }).items[0]
+
+    assert_equal %w[VENDOR-X VENDOR], [item[:sku], item[:codes].to_h['VN']]
+  end
+
   def test_a_mistake_in_a_proc_is_raised
     assert_raises(NoMethodError) { invoice(item: { sku: { segment: 'IT1', index: 7, transform: ->(text) { text.no_such_method } } }) }
   end

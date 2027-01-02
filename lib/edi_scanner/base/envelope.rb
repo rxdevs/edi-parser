@@ -41,6 +41,9 @@ module EdiScanner
         'ISA' => :group_count_mismatch, 'GS' => :document_count_mismatch, 'ST' => :segment_count_mismatch
       }.freeze
 
+      # In bytes. In real files the longest has a few hundred, so a longer one means a damaged separator.
+      LONGEST_SEGMENT = 100_000
+
       # Problems with the file itself. Complete once each_transaction has finished.
       attr_reader :errors
 
@@ -79,7 +82,9 @@ module EdiScanner
       def next_segment
         return @read_ahead.tap { @read_ahead = nil } if @read_ahead
 
-        while (raw = @file.gets(@ending))
+        while (raw = @file.gets(@ending, LONGEST_SEGMENT))
+          return skip_long_segment if raw.bytesize >= LONGEST_SEGMENT && !raw.end_with?(@ending)
+
           elements = raw.chomp(@ending).split(@separator, -1)
           elements.each do |element|
             element.force_encoding(Encoding::UTF_8)
@@ -88,6 +93,12 @@ module EdiScanner
           end
           return Segment.new(elements: elements, line_number: @file.lineno) unless elements.all?(&:empty?)
         end
+      end
+
+      # Keeps nothing of it, not even its ID. So it is reported like any other segment that can't be read.
+      def skip_long_segment
+        nil while @file.gets(@ending, LONGEST_SEGMENT)&.end_with?(@ending) == false
+        Segment.new(elements: [''], line_number: @file.lineno)
       end
 
       def read_outside_transaction(segment)
@@ -189,9 +200,9 @@ module EdiScanner
       end
 
       # Such as a document without its ST, or a second file joined to this one with other separators.
-      # Reported once for each place, at its first segment. Before the first GS, a TA1 is allowed.
+      # Reported once for each place, at its first segment. The standard allows a TA1 there.
       def report_outside(segment)
-        return if @outside_reported || (@open.key?('ISA') && @counts['ISA'].zero?)
+        return if @outside_reported || segment.id == 'TA1'
 
         @outside_reported = true
         @errors << ParseError.new(error_type: :unread_segment, line_number: segment.line_number,

@@ -126,7 +126,7 @@ module EdiScanner
         parts[:item_line] = segment.line_number
       end
 
-      levels[number] = [order, box] if number
+      levels[number] = levels.key?(number) ? [] : [order, box] if number # used twice, it links to nothing
       section
     end
 

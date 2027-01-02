@@ -116,6 +116,22 @@ class ShipNotice856Test < Minitest::Test
     assert_equal [[:missing_order, nil, 'HL']], summarize(notice.errors)
   end
 
+  # Nobody knows which of the two orders the item and the box are in, so they are in neither.
+  def test_a_level_number_that_is_used_twice_is_not_a_link
+    body = [BSN, SHIPMENT, 'HL*2*1*O', 'PRF*PO1', 'HL*2*1*O', 'PRF*PO2', 'HL*3*1*O', 'PRF*PO3', 'HL*4*2*I', 'LIN**VN*A',
+            'HL*5*2*P', 'MAN*GM*BOX1', 'HL*6*5*I', 'LIN**VN*B', 'HL*7*3*I', 'LIN**VN*C', 'HL*7*3*I', 'LIN**VN*D']
+    notice = only_notice(*body)
+
+    assert_equal [['PO1', [], []], ['PO2', [], []], ['PO3', [], %w[C D]]], outline(notice)
+    assert_equal(%w[A B C D], notice.items.map { |item| item[:sku] })
+    assert_equal [[:missing_order, nil, 'HL']] * 3, summarize(notice.errors)
+    with_documents('856', [body]) do |path|
+      placed = EdiScanner::ShipNotice856.new.to_enum(:each_item, path).map { |item, _header, order, _box| [item[:sku], order && order[:order_number]] }
+
+      assert_equal [['A', nil], ['B', nil], %w[C PO3], %w[D PO3]], placed
+    end
+  end
+
   def test_level_that_can_not_be_read_is_reported
     ["HL*3*2*\xFF", 'HL*3*2'].each do |level|
       errors = only_notice(BSN, SHIPMENT, 'HL*2*1*O', level, LINE).errors

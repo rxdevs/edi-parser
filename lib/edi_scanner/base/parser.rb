@@ -254,7 +254,7 @@ module EdiScanner
           value = convert(text, rule[:type])
           next errors << unreadable_error(name, segment) if value.nil?
 
-          values[name] = rule[:transform] ? rule[:transform].call(value) : value
+          values[name] = rule[:transform] ? rule[:transform].call(value.dup) : value # codes can hold it too
         rescue ArgumentError # how Date, BigDecimal and Integer say that they can't read a text
           errors << unreadable_error(name, segment)
         end

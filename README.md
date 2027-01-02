@@ -216,7 +216,7 @@ Each error has an `error_type`, `message`, `segment_type` and `line_number`, and
 | `control_number_mismatch` | A start and an end don't belong together |
 | `invalid_format` | A value can't be read |
 | `missing_value` | An item doesn't have a value that your rule requires. The file itself can be complete |
-| `missing_order` | In an 856, a box or an item whose order isn't there. The item is still in `notice.items` |
+| `missing_order` | In an 856, a box or an item whose order isn't there, or whose level number is used twice. The item is still in `notice.items` |
 | `wrong_document_type` | Another type of document is in between |
 
 After `missing_segment`, `unread_segment` or a count that doesn't match, items can be missing. Look for these before you treat a catalog as complete. The others are about a value or a number.

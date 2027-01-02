@@ -419,8 +419,11 @@ class Invoice810Test < Minitest::Test
   end
 
   # The standard allows a TA1 there, which says that an earlier file has arrived.
-  def test_a_line_between_the_isa_and_the_gs_is_not_a_problem
-    assert_predicate parse_segments([ISA, 'TA1*000000001*270101*1200*A*000', GS, *invoice(BIG, LINE), 'GE*1*77', 'IEA*1*000000001']), :success?
+  def test_only_a_ta1_can_be_between_the_isa_and_the_gs
+    with_line = ->(line) { parse_segments([ISA, line, GS, *invoice(BIG, LINE), 'GE*1*77', 'IEA*1*000000001']) }
+
+    assert_predicate with_line['TA1*000000001*270101*1200*A*000'], :success?
+    assert_equal [[:unread_segment, nil, nil]], summarize(with_line[LINE].errors)
   end
 
   # Files that are not an 810
@@ -508,6 +511,23 @@ class Invoice810Test < Minitest::Test
 
     assert_equal ['INV001', 1, 1], [invoice.header[:invoice_number], invoice.items.size, invoice.summary[:charges].size]
     assert_equal [%i[unread_segment] * 2, []], [invoice.errors.map(&:error_type), invoice.items[0][:errors]]
+  end
+
+  # With a damaged separator, the rest of the file looks like one segment. That must not end up in memory.
+  def test_a_segment_that_is_too_long_is_skipped_and_reported
+    invoice = only_invoice(BIG, LINE, "PID*F****#{'A' * 99_000}", LINE, "PID*F****#{'A' * 350_000}", NAME, 'IT1**1*EA*X**VN*SKU3', TDS)
+
+    assert_equal([99_000, nil, nil], invoice.items.map { |item| item[:name]&.size })
+    assert_equal([[:unread_segment, 8], [:invalid_format, 10]], invoice.errors.map { |error| [error.error_type, error.line_number] })
+    assert_equal 21, invoice.summary[:total]
+  end
+
+  def test_a_file_with_a_damaged_separator_is_reported
+    segments = [GS, *invoice(BIG, *[LINE] * 10_000), 'GE*1*77', 'IEA*1*000000001']
+    result = parse_content("#{ISA}~#{segments.join("\n")}")
+
+    assert_empty result.documents
+    assert_equal [[:unread_segment, nil, nil], [:missing_segment, nil, 'IEA'], [:missing_segment, nil, 'ST']], summarize(result.errors)
   end
 
   def test_keeps_utf8_text_and_drops_invalid_bytes
