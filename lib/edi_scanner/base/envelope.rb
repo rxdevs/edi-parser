@@ -85,10 +85,12 @@ module EdiScanner
         while (raw = @file.gets(@ending, LONGEST_SEGMENT))
           return skip_long_segment if raw.bytesize >= LONGEST_SEGMENT && !raw.end_with?(@ending)
 
-          elements = raw.chomp(@ending).split(@separator, -1)
+          plain = raw.ascii_only? # no invalid bytes, so the whole segment can become UTF-8 before it is split
+          raw.force_encoding(Encoding::UTF_8) if plain
+          raw.chomp!(@ending)
+          elements = raw.split(@separator, -1)
           elements.each do |element|
-            element.force_encoding(Encoding::UTF_8)
-            element.scrub! unless raw.ascii_only? # slow, and plain text has no invalid bytes
+            element.force_encoding(Encoding::UTF_8).scrub! unless plain
             element.strip!
           end
           return Segment.new(elements: elements, line_number: @file.lineno) unless elements.all?(&:empty?)

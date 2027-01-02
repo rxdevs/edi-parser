@@ -31,8 +31,9 @@ module EdiScanner
         @required = @defaults[:item].select { |_name, rule| rule[:required] }
         # By segment, so that a segment without a rule costs almost nothing.
         @rules = @defaults.except(*Overrides::SETTINGS).transform_values do |fields|
-          fields.group_by { |_name, rule| rule[:segment] }
+          fields.map { |name, rule| [name, with_lists(rule)] }.group_by { |_name, rule| rule[:segment] }
         end
+        @blank = @rules.to_h { |section, _rules| [section, @defaults[section].transform_values { nil }.freeze] }
         # By the segment that starts a part. Without a level of its own, a part is one segment.
         @lists = @defaults[:lists].transform_values do |lists|
           lists.group_by { |_list, entry| @defaults.dig(:levels, entry, :starts) || @rules[entry].keys.first }
@@ -206,8 +207,9 @@ module EdiScanner
       end
 
       def blank_section(section)
-        lists = @defaults[:lists].fetch(section, {})
-        { **@defaults[section].transform_values { nil }, **lists.transform_values { [] } }
+        blank = @blank[section].dup
+        @defaults[:lists][section]&.each_key { |list| blank[list] = [] }
+        blank
       end
 
       # Adds a part that repeats, such as a charge, and fills it from the segments that its level holds.
@@ -223,7 +225,7 @@ module EdiScanner
         started.each do |list, entry|
           values[list] << (part = read_fields(entry, segment, blank_section(entry), errors))
           part[:codes] = read_codes(segment, errors) if @defaults[:codes_start].key?(segment.id)
-          open << [entry, part]
+          open << [entry, part] if @defaults.dig(:levels, entry) || @lists.key?(entry) # others hold no lines
         end
       end
 
@@ -245,10 +247,12 @@ module EdiScanner
 
       # Fills values from one segment. The first value found for a field wins.
       def read_fields(section, segment, values, errors)
+        pairs = nil
         @rules[section][segment.id]&.each do |name, rule|
           next unless values[name].nil?
+          next unless rule[:qualifier].all? { |index, allowed| allowed.include?(segment[index]) }
 
-          text = find_text(rule, segment)
+          text = rule[:index] ? segment[rule[:index]] : find_value(rule[:after_qualifier], pairs ||= codes(segment))
           next if text.nil?
 
           value = convert(text, rule[:type])
@@ -261,13 +265,19 @@ module EdiScanner
         values
       end
 
-      def find_text(rule, segment)
+      # A rule can have one qualifier or code, or a list. Made into lists once, and not again for every segment.
+      def with_lists(rule)
         conditions = [rule[:qualifier]].flatten.compact
-        return unless conditions.all? { |condition| [condition[:value]].flatten.include?(segment[condition[:index]]) }
-        return segment[rule[:index]] if rule[:index]
+        { **rule, after_qualifier: [rule[:after_qualifier]].flatten,
+                  qualifier: conditions.map { |condition| [condition[:index], [condition[:value]].flatten] } }
+      end
 
-        found = codes(segment)
-        [rule[:after_qualifier]].flatten.filter_map { |code| found.assoc(code)&.last }.first
+      def find_value(wanted, pairs)
+        wanted.each do |code|
+          pair = pairs.assoc(code)
+          return pair.last if pair
+        end
+        nil
       end
 
       # Every code and value in a segment, such as [["VN", "12345"], ["N4", "00000000001"]].
@@ -286,7 +296,7 @@ module EdiScanner
         when :cents then BigDecimal(text) / 100 if text.match?(WHOLE_NUMBER)
         when :integer then text.to_i if text.match?(WHOLE_NUMBER)
         when :date then Date.strptime(text, '%Y%m%d') if text.match?(DATE)
-        when :text then text.delete(INVALID_BYTE)[/\S.*/m] # a name is still useful without it
+        when :text then text.ascii_only? ? text : text.delete(INVALID_BYTE)[/\S.*/m] # a name is still useful without it
         else text unless text.include?(INVALID_BYTE)
         end
       end
