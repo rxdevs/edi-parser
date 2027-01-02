@@ -10,7 +10,7 @@ This page is about every type except the 832, which is older and has [its own pa
 | --- | --- | --- | --- |
 | A type, such as `invoice_810.rb` | Say where each field is | Data, not code | `base/parser.rb` |
 | `base/parser.rb` | Walk one document, read its fields, convert the values | One shared way of reading. A type may replace one step of it | The other files in `base/` |
-| `base/envelope.rb` | Open the file, split it into documents, check counts and control numbers | A stream: one document at a time | `sniffer.rb`, `defaults.rb` |
+| `base/envelope.rb` | Open the file, split it into documents, check counts and control numbers | A stream: each line is read, used and forgotten | `sniffer.rb`, `defaults.rb` |
 | `base/overrides.rb` | Check an application's rules and put them in place of the defaults | Check first, then replace whole rules. The defaults never change | The envelope's pattern for a segment ID |
 | `base/result.rb` | The shape of what comes back | `Data` objects that hold plain hashes | Nothing |
 | `parse_error.rb` | Say what is wrong, and on which line | Problems are collected, not raised | Nothing |
@@ -19,10 +19,16 @@ The arrows go one way: `base/` never names a type, and a type never uses another
 
 ## How a file is read
 
-1. The envelope opens the file, finds the separators, and hands over one document at a time.
+1. The envelope opens the file and finds the separators. It goes through the documents, and in each document through its segments.
 2. The parser puts each segment in a part of the document: the header, an item or the summary. Before the first item is the header. A summary segment ends the items.
 3. For each segment, it fills the fields whose rule names that segment. The first value found wins.
-4. `each_document` gives the application each document before it reads the next one. `parse` collects them all, so it is for small files.
+4. No segment is kept. What has to be known at the end, such as how many there were, is counted on the way.
+
+| Method | Gives the application | Keeps in memory |
+| --- | --- | --- |
+| `parse` | Every document at once | The values of all documents. For small files |
+| `each_document` | Each document when it ends, already checked | The values of one document |
+| `each_item` | Each item when the next one starts. The problems come at the end | One item. An 856 also keeps its orders, its boxes and the number of each level, because a later line can refer to them |
 
 ## DEFAULTS
 
@@ -55,7 +61,8 @@ An application can replace the rule of any field. It can't add a field.
 
 ## What every type promises
 
-- The same two methods, `parse` and `each_document`, and no others.
+- The same three methods, `parse`, `each_document` and `each_item`, and no others.
+- Memory doesn't grow with the number of lines, except for the values that the application asked for and the problems found.
 - Every document has `position`, `control_number`, `header`, `items`, `summary`, `errors` and `success?`.
 - A value that isn't in the file is `nil`. One that can't be read is `nil` and has an error. Only a name keeps its readable part, without an error.
 - Quantities and amounts are `BigDecimal`, never `Float`. Identifiers are text, so leading zeros stay.
@@ -65,7 +72,7 @@ An application can replace the rule of any field. It can't add a field.
 
 ## When a type needs its own code
 
-Only when its document has more levels than header, items and summary. Then it replaces `build_document`, and no other shared method. The 856 does this, because its items are in boxes and its boxes are in orders.
+Only when its document has more levels than header, items and summary. Then it replaces `build_document`, and no other shared method. It ends each item with `finish_item`. The 856 does this, because its items are in boxes and its boxes are in orders.
 
 ## Add a type
 
@@ -81,10 +88,7 @@ Only when its document has more levels than header, items and summary. Then it r
 
 The 832 has its own engine: `engine.rb`, `field.rb`, `definition.rb`, `metadata_extractor.rb` and `analyzer.rb`. `catalog_832.rb` only gives it the same kind of class, and `catalog_splitter.rb` splits a file that holds several catalogs.
 
-It doesn't use `base/`, for two reasons:
-
-- The application describes the whole catalog itself, with options that no other type needs.
-- A catalog is one very large document, and `base/` keeps a whole document in memory. For a 34 MB catalog, `base/` needed about 660 MB and this engine 4 MB.
+It doesn't use `base/`, because the application describes the whole catalog itself, with options that no other type has. Both read a file the same way: a line is read, used and forgotten.
 
 ## What we chose not to do
 

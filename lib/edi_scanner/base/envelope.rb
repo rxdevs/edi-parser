@@ -14,14 +14,16 @@ module EdiScanner
       end
     end
 
-    # The segments from one ST up to its SE. The SE itself is not included.
-    Transaction = Data.define(:position, :segments, :errors) do
+    # One ST up to its SE. The SE itself is not included.
+    # segments reads them from the file one at a time and keeps none, so it can be read only once.
+    # first_lines has the line number where each kind of segment was first seen.
+    Transaction = Data.define(:position, :opening, :segments, :first_lines, :errors) do
       def type
-        segments.first[1]
+        opening[1]
       end
 
       def control_number
-        segments.first[2]
+        opening[2]
       end
     end
 
@@ -38,28 +40,28 @@ module EdiScanner
       # Problems with the file itself. Complete once each_transaction has finished.
       attr_reader :errors
 
-      def initialize(file_path, document_type)
+      def initialize(file_path)
         @file_path = file_path
-        @document_type = document_type
         @errors = []
         @open = {}
         @counts = Hash.new(0)
         @position = 0
       end
 
-      # Yields each transaction as soon as it ends, so only one is in memory at a time.
-      def each_transaction(&block)
-        @on_end = block
+      # Yields each transaction when its ST is read. Its other segments are read when the block asks for them.
+      def each_transaction
+        detected = Sniffer.detect(@file_path)
+        @ending = detected[:segment_separator] || Defaults::SEGMENT_SEPARATOR
+        @separator = detected[:element_separator] || Defaults::ELEMENT_SEPARATOR
 
-        each_segment do |segment|
-          if CLOSED_BY.key?(segment.id)
-            start(segment)
-          elsif CLOSED_BY.value?(segment.id)
-            finish(CLOSED_BY.key(segment.id), segment)
-          elsif @open.key?('ST')
-            add_to_transaction(segment)
-          elsif @open.empty?
-            report_outside(segment)
+        File.open(@file_path, 'rb') do |file|
+          @file = file
+          while (segment = next_segment)
+            read_outside_transaction(segment)
+            next unless @open.key?('ST')
+
+            yield @transaction
+            @transaction.segments.count if @open.key?('ST') # reads past a type that the block left unread
           end
         end
 
@@ -70,16 +72,39 @@ module EdiScanner
       private
 
       # Invalid bytes become U+FFFD, so a damaged number can't pass for a good one.
-      def each_segment
-        detected = Sniffer.detect(@file_path)
-        ending = detected[:segment_separator] || Defaults::SEGMENT_SEPARATOR
-        separator = detected[:element_separator] || Defaults::ELEMENT_SEPARATOR
+      def next_segment
+        return @read_ahead.tap { @read_ahead = nil } if @read_ahead
 
-        File.foreach(@file_path, ending, mode: 'rb').with_index(1) do |raw, line_number|
-          elements = raw.chomp(ending).split(separator, -1)
+        while (raw = @file.gets(@ending))
+          elements = raw.chomp(@ending).split(@separator, -1)
           elements.map! { |element| element.force_encoding(Encoding::UTF_8).scrub.strip }
-          yield Segment.new(elements: elements, line_number: line_number) unless elements.all?(&:empty?)
+          return Segment.new(elements: elements, line_number: @file.lineno) unless elements.all?(&:empty?)
         end
+      end
+
+      def read_outside_transaction(segment)
+        if CLOSED_BY.key?(segment.id)
+          start(segment)
+        elsif CLOSED_BY.value?(segment.id)
+          finish(CLOSED_BY.key(segment.id), segment)
+        elsif @open.empty?
+          report_outside(segment)
+        end
+      end
+
+      def each_segment_of_transaction
+        yield @transaction.opening
+        while (segment = next_segment)
+          break if CLOSED_BY.key?(segment.id) || CLOSED_BY.value?(segment.id)
+
+          @counts['ST'] += 1
+          check_id(segment)
+          yield segment
+        end
+        return finish('ST', segment) if segment&.id == 'SE'
+
+        @read_ahead = segment # the file goes on, but this transaction was cut off
+        report_unclosed(['ST'])
       end
 
       def start(segment)
@@ -101,14 +126,9 @@ module EdiScanner
       def start_transaction(segment)
         @position += 1
         @counts['ST'] = 1
-        @transaction = Transaction.new(position: @position, segments: [segment], errors: [])
-      end
-
-      # Another type's segments are counted but not kept, because a catalog can be very large.
-      def add_to_transaction(segment)
-        @counts['ST'] += 1
-        report_unreadable_id(segment) unless segment.id.match?(SEGMENT_ID)
-        @transaction.segments << segment if @transaction.type == @document_type
+        @transaction = Transaction.new(position: @position, opening: segment, errors: [],
+                                       segments: enum_for(:each_segment_of_transaction),
+                                       first_lines: { 'ST' => segment.line_number })
       end
 
       def finish(level, closing)
@@ -119,12 +139,7 @@ module EdiScanner
 
         check_count(level, closing)
         check_control_number(level, opening, closing)
-        close(level)
-      end
-
-      def close(level)
         @open.delete(level)
-        @on_end.call(@transaction) if level == 'ST'
       end
 
       def check_count(level, closing)
@@ -156,7 +171,7 @@ module EdiScanner
           next unless @open.key?(level)
 
           report_missing(CLOSED_BY[level], errors_for(level))
-          close(level)
+          @open.delete(level)
         end
       end
 
@@ -167,7 +182,9 @@ module EdiScanner
         )
       end
 
-      def report_unreadable_id(segment)
+      def check_id(segment)
+        return @transaction.first_lines[segment.id] ||= segment.line_number if segment.id.match?(SEGMENT_ID)
+
         @transaction.errors << ParseError.new(error_type: :invalid_format, line_number: segment.line_number,
                                               message: "Can't read this segment's ID, so the segment was not read")
       end

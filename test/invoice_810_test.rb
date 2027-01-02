@@ -277,6 +277,50 @@ class Invoice810Test < Minitest::Test
     end
   end
 
+  # One item at a time
+
+  def test_each_item_gives_the_same_items_with_their_header
+    documents = [invoice(BIG, LINE, NAME, 'SAC*A*C310***150', LINE, TDS, 'CTT*2'), invoice('BIG*20260116*INV002', LINE, number: '0002')]
+    with_file([ISA, GS, *documents.flatten, 'GE*2*77', 'IEA*1*000000001'].map { |segment| "#{segment}~" }.join) do |path|
+      read = []
+      errors = EdiScanner::Invoice810.new.each_item(path) { |item, header| read << [header[:invoice_number], item] }
+      parsed = EdiScanner::Invoice810.new.parse(path).documents
+
+      assert_equal(parsed.flat_map { |document| document.items.map { |item| [document.header[:invoice_number], item] } }, read)
+      assert_equal 3, read.size
+      assert_empty errors
+    end
+  end
+
+  def test_hands_over_each_item_before_reading_the_next
+    with_file([ISA, GS, 'ST*810*0001', BIG, LINE, NAME, 'IT1*2*1*EA*5'].map { |segment| "#{segment}~" }.join) do |path|
+      rest = ['IT1*3*1*EA*5', TDS, 'CTT*3', 'SE*9*0001', 'GE*1*77', 'IEA*1*000000001']
+      lines = []
+      errors = EdiScanner::Invoice810.new.each_item(path) do |item|
+        File.write(path, rest.map { |segment| "#{segment}~" }.join, mode: 'a') if lines.empty?
+        lines << [item[:line_number], item[:name]]
+      end
+
+      assert_equal [['1', 'PRODUCT ONE'], ['2', nil], ['3', nil]], lines
+      assert_empty errors
+    end
+  end
+
+  def test_each_item_returns_every_problem_at_the_end
+    with_file([ISA, GS, 'ST*810*0001', BIG, 'IT1*1*X*EA*5', 'CTT*2'].map { |segment| "#{segment}~" }.join) do |path|
+      errors = EdiScanner::Invoice810.new.each_item(path) { |item| assert_nil item[:quantity] }
+
+      assert_equal [[:missing_segment, nil, 'SE'], [:invalid_format, :quantity, 'IT1'], [:line_count_mismatch, nil, 'CTT'],
+                    [:missing_segment, nil, 'GE'], [:missing_segment, nil, 'IEA']], summarize(errors)
+    end
+  end
+
+  def test_each_item_refuses_another_type
+    with_file([ISA, GS, 'ST*855*0001', 'SE*2*0001'].map { |segment| "#{segment}~" }.join) do |path|
+      assert_raises(EdiScanner::WrongDocumentTypeError) { EdiScanner::Invoice810.new.each_item(path) { flunk } }
+    end
+  end
+
   # Counts and control numbers
 
   def test_wrong_counts
