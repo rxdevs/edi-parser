@@ -8,6 +8,10 @@ module EdiScanner
         elements.first
       end
 
+      def readable?
+        id.match?(Envelope::SEGMENT_ID)
+      end
+
       def [](index)
         value = elements[index]
         value unless value.nil? || value.empty?
@@ -37,11 +41,15 @@ module EdiScanner
         'ISA' => :group_count_mismatch, 'GS' => :document_count_mismatch, 'ST' => :segment_count_mismatch
       }.freeze
 
+      # In bytes. In real files the longest has a few hundred, so a longer one means a damaged separator.
+      LONGEST_SEGMENT = 100_000
+
       # Problems with the file itself. Complete once each_transaction has finished.
       attr_reader :errors
 
-      def initialize(file_path)
+      def initialize(file_path, first_segment)
         @file_path = file_path
+        @first_segment = first_segment
         @errors = []
         @open = {}
         @counts = Hash.new(0)
@@ -75,7 +83,9 @@ module EdiScanner
       def next_segment
         return @read_ahead.tap { @read_ahead = nil } if @read_ahead
 
-        while (raw = @file.gets(@ending))
+        while (raw = @file.gets(@ending, LONGEST_SEGMENT))
+          return skip_long_segment if raw.bytesize >= LONGEST_SEGMENT && !raw.end_with?(@ending)
+
           elements = raw.chomp(@ending).split(@separator, -1)
           elements.each do |element|
             element.force_encoding(Encoding::UTF_8)
@@ -86,23 +96,29 @@ module EdiScanner
         end
       end
 
+      # Keeps nothing of it, not even its ID. So it is reported like any other segment that can't be read.
+      def skip_long_segment
+        nil while @file.gets(@ending, LONGEST_SEGMENT)&.end_with?(@ending) == false
+        Segment.new(elements: [''], line_number: @file.lineno)
+      end
+
       def read_outside_transaction(segment)
-        if CLOSED_BY.key?(segment.id)
-          start(segment)
-        elsif CLOSED_BY.value?(segment.id)
-          finish(CLOSED_BY.key(segment.id), segment)
-        elsif @open.empty?
-          report_outside(segment)
-        end
+        return report_outside(segment) unless CLOSED_BY.key?(segment.id) || CLOSED_BY.value?(segment.id)
+
+        @outside_reported = false
+        CLOSED_BY.key?(segment.id) ? start(segment) : finish(CLOSED_BY.key(segment.id), segment)
       end
 
       def each_segment_of_transaction
-        yield @transaction.opening
+        # The ISA, GS and ST, because a header field can be in them. Copies, because the next document gets them too.
+        @open.each_value { |segment| yield segment.with(elements: segment.elements.map(&:dup)) }
         while (segment = next_segment)
           break if CLOSED_BY.key?(segment.id) || CLOSED_BY.value?(segment.id)
+          # A second one starts another document, perhaps another customer's, and the lines between the two are lost.
+          break if segment.id == @first_segment && @transaction.first_lines.key?(segment.id)
 
           @counts['ST'] += 1
-          check_id(segment)
+          @transaction.first_lines[segment.id] ||= segment.line_number
           yield segment
         end
         return finish('ST', segment) if segment&.id == 'SE'
@@ -186,20 +202,14 @@ module EdiScanner
         )
       end
 
-      def check_id(segment)
-        return @transaction.first_lines[segment.id] ||= segment.line_number if segment.id.match?(SEGMENT_ID)
-
-        @transaction.errors << ParseError.new(error_type: :invalid_format, line_number: segment.line_number,
-                                              message: "Can't read this segment's ID, so the segment was not read")
-      end
-
-      # Such as a second file joined to this one with other separators. Reported once, at its first segment.
+      # Such as a document without its ST, or a second file joined to this one with other separators.
+      # Reported once for each place, at its first segment. The standard allows a TA1 there.
       def report_outside(segment)
-        return if @outside_reported
+        return if @outside_reported || segment.id == 'TA1'
 
         @outside_reported = true
-        @errors << ParseError.new(error_type: :invalid_format, line_number: segment.line_number,
-                                  message: 'Content outside an ISA and its IEA was not read')
+        @errors << ParseError.new(error_type: :unread_segment, line_number: segment.line_number,
+                                  message: 'Content outside a document was not read')
       end
 
       def errors_for(level)

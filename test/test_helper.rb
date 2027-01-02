@@ -8,6 +8,11 @@ require 'tempfile'
 module TestHelper
   FIXTURES_PATH = File.expand_path('fixtures', __dir__)
 
+  # Every EDI type in the gem, and not one that a test makes up.
+  def self.types
+    EdiScanner.constants.map { |name| EdiScanner.const_get(name) }.select { |type| type.is_a?(Class) && type < EdiScanner::Base::Parser }
+  end
+
   def fixture_path(filename)
     File.join(FIXTURES_PATH, filename)
   end

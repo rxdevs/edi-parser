@@ -6,6 +6,7 @@ module EdiScanner
   class ParseError
     TYPES = %i[
       missing_segment
+      unread_segment
       missing_value
       qualifier_not_found
       invalid_format

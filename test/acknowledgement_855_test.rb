@@ -17,7 +17,7 @@ class Acknowledgement855Test < Minitest::Test
     assert_equal [{ position: 1, line_number: '10', sku: 'SKU1', ndc: '00000000001', quantity: 2, unit: 'EA',
                     price: BigDecimal('10.50'), codes: [%w[N4 00000000001], %w[VN SKU1]],
                     answers: [{ status: 'IQ', quantity: 1, sku: 'SKU1', ndc: '00000000001',
-                                codes: [%w[VN SKU1], %w[N4 00000000001]] }] }], order.items
+                                codes: [%w[VN SKU1], %w[N4 00000000001]] }], errors: [] }], order.items
     assert_equal({ line_count: 1 }, order.summary)
     assert_predicate order, :success?
   end
@@ -59,7 +59,7 @@ class Acknowledgement855Test < Minitest::Test
     order = only_order('BAK*06*AD', 'PO1', 'ACK')
 
     assert_equal [nil, nil], order.header.values
-    assert_equal [nil], order.items[0].except(:position, :codes, :answers).values.uniq
+    assert_equal [nil], order.items[0].except(:position, :codes, :answers, :errors).values.uniq
     assert_equal [nil], order.items[0][:answers][0].except(:codes).values.uniq
     assert_predicate order, :success?
   end

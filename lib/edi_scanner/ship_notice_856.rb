@@ -26,6 +26,7 @@ module EdiScanner
     # Where each value is in a standard 856. To read one more field, add one line.
     DEFAULTS = {
       document_type: '856',
+      first_segment: 'BSN',
       item_segment: 'LIN', # holds an item's codes; the item itself starts at its HL
       summary_segments: %w[CTT],
       codes_start: { 'LIN' => 2 },
@@ -80,21 +81,25 @@ module EdiScanner
       section = :header
 
       transaction.segments.each do |segment|
+        section = readable_section(segment, section, errors)
         if segment.id == 'HL'
-          finish_item(parts, *parts[:place], &)
+          finish_item(parts, errors, &)
           section = start_level(segment, parts, levels, counts, errors)
         end
-        section = :summary if @defaults[:summary_segments].include?(segment.id)
+        if @defaults[:summary_segments].include?(segment.id)
+          finish_item(parts, errors, &)
+          section = :summary
+        end
         next unless section
 
         if section == :item && segment.id == @defaults[:item_segment]
-          parts[:item][:codes] += read_codes(segment, errors)
+          parts[:item][:codes].concat(read_codes(segment, errors))
         end
         read_fields(section, segment, parts[section], errors)
         add_to_lists(section, segment, parts, errors)
       end
 
-      finish_item(parts, *parts[:place], &)
+      finish_item(parts, errors, &)
       check_count(:level_count, transaction, parts[:summary], counts[:levels], errors)
       Document.new(position: transaction.position, control_number: transaction.control_number,
                    errors: transaction.errors + errors, **parts.slice(:header, :orders, :items, :summary))
@@ -119,9 +124,10 @@ module EdiScanner
       when :item
         parts[:item] = { position: counts[:items] += 1, **blank_section(:item), codes: [] }
         parts[:place] = [order, box]
+        parts[:item_line] = segment.line_number
       end
 
-      levels[number] = [order, box] if number
+      levels[number] = levels.key?(number) ? [] : [order, box] if number # used twice, it links to nothing
       section
     end
 

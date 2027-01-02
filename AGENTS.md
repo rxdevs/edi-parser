@@ -14,11 +14,12 @@
 
 | You want to | Follow |
 | --- | --- |
-| Add an EDI type, or change the 810, 855 or 856 | One small file of data: a `DEFAULTS` hash on `Base::Parser`. No code of its own |
-| Read a type with nested levels | The same, and it replaces `build_document`, as the 856 does |
+| Add an EDI type, or change one | One small file of data: a `DEFAULTS` hash on `Base::Parser`. No code of its own |
+| Read lines that belong to the line above them | The same, with `levels` in `DEFAULTS`, as the 832 does |
+| Read a type that numbers its levels | The same, and it replaces `build_document`, as the 856 does |
 | Read a vendor's file that differs | No change here. The application sends its own rule for that field |
 | Change how every type is read | `base/`, where each file has one job. Only when a real file needs it |
-| Fix the 832 | Its own older engine. Fixes only, and no other type copies it |
+| Fix `EdiScanner.parse` or the other older 832 calls | Their own engine. Fixes only, and no type copies it |
 | Save, match or judge data | Not in this gem. The application does that |
 
 ## How we write code

@@ -17,7 +17,7 @@ class ShipNotice856Test < Minitest::Test
       'HL*4*3*I', 'LIN*1*UP*300000000001*ND*00000000001*VC*SKU1', 'SN1**5*EA', 'PID*F****PRODUCT ONE', 'CTT*4'
     )
     item = { position: 1, sku: 'SKU1', ndc: '00000000001', upc: '300000000001', name: 'PRODUCT ONE', quantity: 5, unit: 'EA',
-             codes: [%w[UP 300000000001], %w[ND 00000000001], %w[VC SKU1]], boxes: [] }
+             codes: [%w[UP 300000000001], %w[ND 00000000001], %w[VC SKU1]], boxes: [], errors: [] }
 
     assert_equal({ shipment_number: 'SHIP1', notice_date: Date.new(2027, 1, 2), ship_date: Date.new(2027, 1, 3),
                    carrier: 'CARR', tracking_number: 'TRACK1' }, notice.header)
@@ -116,6 +116,22 @@ class ShipNotice856Test < Minitest::Test
     assert_equal [[:missing_order, nil, 'HL']], summarize(notice.errors)
   end
 
+  # Nobody knows which of the two orders the item and the box are in, so they are in neither.
+  def test_a_level_number_that_is_used_twice_is_not_a_link
+    body = [BSN, SHIPMENT, 'HL*2*1*O', 'PRF*PO1', 'HL*2*1*O', 'PRF*PO2', 'HL*3*1*O', 'PRF*PO3', 'HL*4*2*I', 'LIN**VN*A',
+            'HL*5*2*P', 'MAN*GM*BOX1', 'HL*6*5*I', 'LIN**VN*B', 'HL*7*3*I', 'LIN**VN*C', 'HL*7*3*I', 'LIN**VN*D']
+    notice = only_notice(*body)
+
+    assert_equal [['PO1', [], []], ['PO2', [], []], ['PO3', [], %w[C D]]], outline(notice)
+    assert_equal(%w[A B C D], notice.items.map { |item| item[:sku] })
+    assert_equal [[:missing_order, nil, 'HL']] * 3, summarize(notice.errors)
+    with_documents('856', [body]) do |path|
+      placed = EdiScanner::ShipNotice856.new.to_enum(:each_item, path).map { |item, _header, order, _box| [item[:sku], order && order[:order_number]] }
+
+      assert_equal [['A', nil], ['B', nil], %w[C PO3], %w[D PO3]], placed
+    end
+  end
+
   def test_level_that_can_not_be_read_is_reported
     ["HL*3*2*\xFF", 'HL*3*2'].each do |level|
       errors = only_notice(BSN, SHIPMENT, 'HL*2*1*O', level, LINE).errors
@@ -130,12 +146,36 @@ class ShipNotice856Test < Minitest::Test
     assert_equal [nil, nil, 'PO1'], [*notice.header.values_at(:tracking_number, :ship_date), notice.orders[0][:order_number]]
   end
 
+  def test_the_header_gets_no_values_of_an_order_whose_level_is_damaged
+    notice = only_notice(BSN, SHIPMENT, "H\xFFL*2*1*O", 'PRF*PO1', 'REF*2I*X', 'DTM*011*20270109', 'HL*3*2*I', LINE)
+
+    assert_equal [nil, nil], notice.header.values_at(:tracking_number, :ship_date)
+    assert_equal(%i[unread_segment missing_order], notice.errors.map(&:error_type))
+  end
+
+  def test_streamed_items_come_with_their_order_and_box
+    with_documents('856', [[BSN, SHIPMENT, 'HL*2*1*O', 'PRF*PO1', 'HL*3*2*P', 'MAN*GM*BOX1', 'HL*4*3*I', 'LIN**VN*A', 'HL*5*2*I', 'LIN**VN*B']]) do |path|
+      EdiScanner::ShipNotice856.new.each_document(path, stream: true) do |notice|
+        assert_equal([%w[A PO1 BOX1], ['B', 'PO1', nil]], notice.items.map { |item, order, box| [item[:sku], order[:order_number], box && box[:label]] })
+      end
+    end
+  end
+
+  # The HL line of an item is its own too, so an item whose order is missing says so.
+  def test_each_item_has_the_problems_in_its_own_lines
+    notice = only_notice(BSN, SHIPMENT, 'HL*2*1*O', 'HL*3*2*I', 'LIN**VN*A', 'SN1**X*EA', 'HL*4*9*P', 'HL*5*4*I', 'LIN**VN*B', 'CTT*Z')
+
+    assert_equal [%i[quantity], [nil]], [notice.items[0][:errors].map(&:field_name), notice.items[1][:errors].map(&:field_name)]
+    assert_equal :missing_order, notice.items[1][:errors][0].error_type
+    assert_equal([:quantity, nil, nil, :level_count], notice.errors.map(&:field_name))
+  end
+
   def test_missing_values_are_nil_without_an_error
     notice = only_notice('BSN', SHIPMENT, 'HL*2*1*O', 'HL*3*2*P', 'HL*4*3*I')
 
     assert_equal [nil], notice.header.values.uniq
     assert_equal [nil, nil, nil], [notice.orders[0][:order_number], *notice.orders[0][:boxes][0].values_at(:label, :tracking_number)]
-    assert_equal [nil], notice.items[0].except(:position, :codes, :boxes).values.uniq
+    assert_equal [nil], notice.items[0].except(:position, :codes, :boxes, :errors).values.uniq
     assert_predicate notice, :success?
   end
 

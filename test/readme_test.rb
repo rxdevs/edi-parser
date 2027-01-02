@@ -15,7 +15,7 @@ class ReadmeTest < Minitest::Test
   end
 
   def test_names_every_field
-    EdiScanner::Base::Parser.subclasses.each do |parser|
+    TestHelper.types.each do |parser|
       fields = parser::DEFAULTS.except(*EdiScanner::Base::Overrides::SETTINGS).each_value.flat_map(&:keys)
 
       assert_empty(fields.reject { |field| GUIDE.include?("`#{field}`") }, parser.name)

@@ -18,7 +18,6 @@ require_relative 'edi_scanner/invoice_810'
 require_relative 'edi_scanner/acknowledgement_855'
 require_relative 'edi_scanner/ship_notice_856'
 require_relative 'edi_scanner/catalog_832'
-require_relative 'edi_scanner/catalog_splitter'
 
 module EdiScanner
   class Error < StandardError; end
@@ -94,22 +93,6 @@ module EdiScanner
       definition = build_definition(file_path, options, &)
       engine = Engine.new(file_path, definition, options)
       engine.each
-    end
-
-    # Read a file that can hold several 832 catalogs, such as one per customer
-    #
-    # @param file_path [String] Path to the EDI file
-    # @yield [String] Path of a file with one catalog. It is the original path when the file has only one.
-    #   Otherwise it is a temporary file, deleted when the block ends.
-    #
-    # @example
-    #   EdiScanner.each_catalog("catalogs.edi") do |path|
-    #     customer = EdiScanner.extract_metadata(path)[:external_customer_id]
-    #     EdiScanner.each(path, config: field_config).each { |item| save(customer, item) }
-    #   end
-    #
-    def each_catalog(file_path, &)
-      CatalogSplitter.new(file_path).each(&)
     end
 
     # Detect file format from ISA header

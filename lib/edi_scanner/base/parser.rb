@@ -5,7 +5,7 @@ require 'date'
 
 module EdiScanner
   module Base
-    # Shared by every type except the 832: reads a file's documents and the fields in them.
+    # Shared by every type: reads a file's documents and the fields in them.
     # A type is a class with DEFAULTS, such as Invoice810. The design is in docs/design.md.
     class Parser
       DECIMAL = /\A[+-]?(\d+\.?\d*|\.\d+)\z/
@@ -20,13 +20,22 @@ module EdiScanner
       #   EdiScanner::Invoice810.new(
       #     header: { customer_account: { segment: 'N1', index: 4, qualifier: { index: 1, value: 'ST' } } }
       #   )
+      # @example Make the value yourself, from the text in the file
+      #   EdiScanner::Invoice810.new(
+      #     item: { ndc: { segment: 'IT1', after_qualifier: 'N4', transform: ->(text) { text unless text == 'NONE' } } }
+      #   )
       # @raise [ConfigurationError] when a section, field or option is unknown, or a rule can't work
       #
       def initialize(**overrides)
         @defaults = Overrides.apply(self.class::DEFAULTS, overrides)
+        @required = @defaults[:item].select { |_name, rule| rule[:required] }
         # By segment, so that a segment without a rule costs almost nothing.
         @rules = @defaults.except(*Overrides::SETTINGS).transform_values do |fields|
           fields.group_by { |_name, rule| rule[:segment] }
+        end
+        # By the segment that starts a part. Without a level of its own, a part is one segment.
+        @lists = @defaults[:lists].transform_values do |lists|
+          lists.group_by { |_list, entry| @defaults.dig(:levels, entry, :starts) || @rules[entry].keys.first }
         end
       end
 
@@ -43,14 +52,23 @@ module EdiScanner
       end
 
       # Yields each document as soon as it has been read, so only the values of one are in memory at a time.
+      # With stream: true, it yields the document when its header is complete, and its items are read when you ask.
       #
       # @param file_path [String] Path to the EDI file
-      # @yield [Base::Document]
+      # @param stream [Boolean] for a document that is itself very large
+      # @yield [Base::Document, Base::StreamedDocument]
       # @return [Array<ParseError>] problems with the file itself, known only after the last document
       # @raise [WrongDocumentTypeError] when the file holds only other document types
       #
-      def each_document(file_path)
-        each_transaction(file_path) { |transaction| yield build_document(transaction) }
+      def each_document(file_path, stream: false)
+        each_transaction(file_path) do |transaction|
+          next yield(build_document(transaction)) unless stream
+
+          document = StreamedDocument.new(transaction, enum_for(:build_document, transaction))
+          yield document
+        ensure
+          document&.close
+        end
       end
 
       # Yields each item as soon as it has been read and keeps none, for a document that is itself very large.
@@ -73,7 +91,7 @@ module EdiScanner
 
       # Yields each document of this type, and returns the problems with the file itself.
       def each_transaction(file_path)
-        envelope = Envelope.new(file_path)
+        envelope = Envelope.new(file_path, @defaults[:first_segment])
         found = false
         other_types = []
 
@@ -115,29 +133,59 @@ module EdiScanner
         section = :header
 
         transaction.segments.each do |segment|
-          section = next_section(segment, section)
+          section = next_section(segment, readable_section(segment, section, errors))
+          finish_item(parts, errors, &) unless section == :item
+          next unless section
+
           if segment.id == @defaults[:item_segment]
-            finish_item(parts, &)
+            finish_item(parts, errors, &)
             parts[:item] = new_item(segment, count += 1, errors)
+            parts[:item_line] = segment.line_number
           end
           read_fields(section, segment, parts[section], errors)
           add_to_lists(section, segment, parts, errors)
         end
 
-        finish_item(parts, &)
+        finish_item(parts, errors, &)
         check_count(:line_count, transaction, parts[:summary], count, errors)
         Document.new(position: transaction.position, control_number: transaction.control_number,
                      errors: transaction.errors + errors, **parts.slice(:header, :items, :summary))
       end
 
-      # An item is finished when the next one starts. A block gets it, and then the document doesn't keep it.
-      # place: what the item is in besides the document, such as its order and box.
-      def finish_item(parts, *place)
+      # An item is finished when the next one or the summary starts. A block gets it, and then the document doesn't
+      # keep it. parts[:place] is what the item is in besides the document, such as its order and box.
+      def finish_item(parts, errors)
         item = parts.delete(:item)
+        item[:errors] = errors_of(item, parts, errors) if item
+        parts[:first_error] = errors.size # what is found from here on belongs to the next item
         return unless item
+
+        place = parts[:place]
         return yield(item, parts[:header], *place) if block_given?
 
-        [parts, *place.compact].each { |part| part[:items] << item }
+        [parts, *place&.compact].each { |part| part[:items] << item }
+      end
+
+      # Also reports the values that the application requires. One that can't be read has an error already.
+      def errors_of(item, parts, errors)
+        found = errors.drop(parts[:first_error])
+        missing = @required.select do |name, rule|
+          item[name].nil? && found.none? { |error| error.field_name == name && error.segment_type == rule[:segment] }
+        end
+        errors.concat(missing.map { |name, rule| missing_error(name, rule, parts[:item_line]) })
+        errors.drop(parts[:first_error])
+      end
+
+      # An unreadable segment can be the start of an item. So nil until the next start that can be read: for the
+      # lines in between, no value is better than one in the wrong place. Nothing starts after the summary.
+      def readable_section(segment, section, errors)
+        return section if segment.readable?
+
+        errors << ParseError.new(
+          error_type: :unread_segment, line_number: segment.line_number,
+          message: "Can't read this segment's ID. Before the summary, nothing is read until the next item"
+        )
+        section if section == :summary
       end
 
       def next_section(segment, section)
@@ -162,21 +210,31 @@ module EdiScanner
         { **@defaults[section].transform_values { nil }, **lists.transform_values { [] } }
       end
 
-      # Adds a part that repeats, such as a charge. Where its section has no lists, it belongs to the whole document.
+      # Adds a part that repeats, such as a charge, and fills it from the segments that its level holds.
+      # Where its section has no lists, it belongs to the whole document.
       def add_to_lists(section, segment, parts, errors)
-        part = @defaults[:lists].key?(section) ? section : :summary
-        @defaults[:lists].fetch(part, {}).each do |list, entry|
-          next unless @defaults[entry].each_value.any? { |rule| rule[:segment] == segment.id }
+        open = (parts[:open] ||= []) # the levels that this segment can be in, the innermost last
+        open.pop until open.empty? || holds?(open.last.first, segment)
+        owner, values = open.last || (@lists.key?(section) ? [section, parts[section]] : [:summary, parts[:summary]])
 
-          values = read_fields(entry, segment, blank_section(entry), errors)
-          values[:codes] = read_codes(segment, errors) if @defaults[:codes_start].key?(segment.id)
-          parts[part][list] << values
+        started = @lists.dig(owner, segment.id)
+        return (read_fields(owner, segment, values, errors) if open.any?) unless started
+
+        started.each do |list, entry|
+          values[list] << (part = read_fields(entry, segment, blank_section(entry), errors))
+          part[:codes] = read_codes(segment, errors) if @defaults[:codes_start].key?(segment.id)
+          open << [entry, part]
         end
       end
 
+      def holds?(entry, segment)
+        @defaults.dig(:levels, entry, :holds)&.include?(segment.id) || @lists.dig(entry, segment.id)
+      end
+
+      # An application's proc can make something else of the count, which can't be compared.
       def check_count(field, transaction, summary, actual, errors)
         printed = summary[field]
-        return if printed.nil? || printed == actual
+        return if !printed.is_a?(Numeric) || printed == actual
 
         source = @defaults[:summary][field][:segment]
         errors << ParseError.new(
@@ -193,8 +251,14 @@ module EdiScanner
           text = find_text(rule, segment)
           next if text.nil?
 
-          values[name] = convert(text, rule[:type])
-          errors << unreadable_error(name, segment) if values[name].nil?
+          value = convert(text, rule[:type])
+          next errors << unreadable_error(name, segment) if value.nil?
+
+          values[name] = rule[:transform] ? rule[:transform].call(value.dup) : value # codes can hold it too
+        rescue ArgumentError # how Date, BigDecimal and Integer say that they can't read a text
+          errors << unreadable_error(name, segment)
+        rescue StopIteration # to a streamed document, that would be the end of its items
+          raise Error, "The transform of #{name} raised StopIteration"
         end
         values
       end
@@ -217,18 +281,23 @@ module EdiScanner
         pairs.reject { |code, value| code.empty? || value.to_s.empty? }
       end
 
-      # Returns nil when the text is not a valid value of that type.
+      # Returns nil when the text is not a valid value of that type. A date that doesn't exist raises.
       def convert(text, type)
         case type
         when :decimal then BigDecimal(text) if text.match?(DECIMAL)
         when :cents then BigDecimal(text) / 100 if text.match?(WHOLE_NUMBER)
         when :integer then text.to_i if text.match?(WHOLE_NUMBER)
         when :date then Date.strptime(text, '%Y%m%d') if text.match?(DATE)
-        when :text then text.delete(INVALID_BYTE) # a name is still useful without it
+        when :text then text.delete(INVALID_BYTE).strip[/.+/m] # a name is still useful without it
         else text unless text.include?(INVALID_BYTE)
         end
-      rescue Date::Error
-        nil
+      end
+
+      def missing_error(name, rule, line_number)
+        ParseError.new(
+          field_name: name, error_type: :missing_value, segment_type: rule[:segment], line_number: line_number,
+          message: "Can't find #{name} in #{rule[:segment]}"
+        )
       end
 
       def unreadable_error(name, segment)

@@ -6,9 +6,9 @@ module EdiScanner
     # A rule that can't work raises at once, so a typo is not mistaken for a missing value.
     module Overrides
       # What a type is. Everything else in DEFAULTS is a section of fields that an application can override.
-      SETTINGS = %i[document_type item_segment summary_segments codes_start lists].freeze
-      OPTIONS = %i[segment index after_qualifier qualifier type].freeze
-      OUTSIDE = %w[ISA GS SE GE IEA].freeze # not part of a document, so a field is never found there
+      SETTINGS = %i[document_type first_segment item_segment summary_segments codes_start lists levels].freeze
+      OPTIONS = %i[segment index after_qualifier qualifier type transform required].freeze
+      OUTSIDE = %w[SE GE IEA].freeze # the end of a document, a group and a file
 
       module_function
 
@@ -20,14 +20,21 @@ module EdiScanner
           raise ConfigurationError, "Unknown section #{section.inspect}" unless fields
           raise ConfigurationError, "#{section} needs a hash of fields" unless rules.is_a?(Hash)
 
-          rules.each { |name, rule| check(section, name, rule, fields) }
-          result[section] = fields.merge(rules) { |_, default, rule| { **rule, type: default[:type] }.compact }
+          rules.each { |name, rule| check(section, name, rule, defaults) }
+          result[section] = fields.merge(rules) { |_, default, rule| { **rule, type: type_for(rule, default) }.compact }
           check_one_segment(section, result)
         end
       end
 
-      def check(section, name, rule, fields)
-        problem = fields.key?(name) ? problem_with(rule, fields[name][:type]) : 'is not a field of this type'
+      # A proc gets the text from the file and makes the value itself. A name is still cleaned first.
+      def type_for(rule, default)
+        default[:type] unless rule.key?(:transform) && default[:type] != :text
+      end
+
+      def check(section, name, rule, defaults)
+        default = defaults[section][name]
+        problem = default ? problem_with(rule, default[:type]) : 'is not a field of this type'
+        problem ||= place_problem(section, rule, defaults) || transform_problem(rule) || required_problem(section, rule)
         raise ConfigurationError, "#{section} #{name.inspect} #{problem}" if problem
       end
 
@@ -67,14 +74,54 @@ module EdiScanner
         end
       end
 
-      # Each SAC is one charge, so a charge read from two segments would become two charges.
+      # Some segments are read in one part of the document only, so elsewhere a value would be nil in every file.
+      def place_problem(section, rule, defaults)
+        part = part_of(rule[:segment], defaults)
+        return if [nil, section].include?(part)
+        return if part != :header && defaults[:lists].fetch(part, {}).value?(section)
+
+        "can't be in #{rule[:segment]}, only #{part == :item ? 'an item' : "a #{part}"} field can"
+      end
+
+      def part_of(segment, defaults)
+        return :header if Envelope::LEVELS.include?(segment)
+        return :item if segment == defaults[:item_segment]
+
+        :summary if defaults[:summary_segments].include?(segment)
+      end
+
+      def transform_problem(rule)
+        return unless rule.key?(:transform)
+        return 'needs a proc as its transform' unless rule[:transform].respond_to?(:call)
+
+        'needs a transform that takes one value' unless takes_one_value?(rule[:transform])
+      end
+
+      # Only a lambda and a method refuse a wrong number of values. That would look like a problem in the file.
+      def takes_one_value?(transform)
+        return true if !transform.respond_to?(:arity) || (transform.is_a?(Proc) && !transform.lambda?)
+
+        [1, -1, -2].include?(transform.arity) # -1 and -2 also take more, or none
+      end
+
+      def required_problem(section, rule)
+        return unless rule.key?(:required)
+        return 'needs true or false as required' unless [true, false].include?(rule[:required])
+
+        "can't be required, only an item field can" unless section == :item
+      end
+
+      # Each SAC is one charge, so a charge read from two segments would become two charges,
+      # unless a level says that the second one belongs to the first.
       def check_one_segment(section, defaults)
         return unless defaults[:lists].each_value.any? { |lists| lists.value?(section) }
 
         segments = defaults[section].values.map { |rule| rule[:segment] }.uniq
-        return if segments.one?
+        level = defaults.dig(:levels, section)
+        return if level ? (segments - [level[:starts], *level[:holds]]).empty? : segments.one?
 
-        raise ConfigurationError, "All #{section} fields must come from one segment, not #{segments.join(' and ')}"
+        place = level ? [level[:starts], *level[:holds]].join(', ') : 'one segment'
+        raise ConfigurationError, "All #{section} fields must come from #{place}, not #{segments.join(' and ')}"
       end
     end
   end

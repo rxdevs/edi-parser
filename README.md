@@ -7,7 +7,7 @@ A Ruby gem that reads EDI files and gives back plain Ruby data.
 | 810, a vendor's invoice | `EdiScanner::Invoice810` |
 | 855, a vendor's answer to an order | `EdiScanner::Acknowledgement855` |
 | 856, a ship notice | `EdiScanner::ShipNotice856` |
-| 832, a price catalog | `EdiScanner::Catalog832`, or `EdiScanner.parse` with your own fields |
+| 832, a price catalog | `EdiScanner::Catalog832` |
 
 ## Features
 
@@ -30,7 +30,7 @@ Or install directly:
 gem install edi_scanner
 ```
 
-## Reading an 810, 855 or 856
+## Reading an 810, 832, 855 or 856
 
 Each type has its own class. Every class works the same way:
 
@@ -67,7 +67,34 @@ lines.first   # => ['INV001', 'PRODUCT ONE']
 errors        # => []
 ```
 
+A document without items gives nothing here. The other ways to read do show it.
+
 An 856 also gives the order and box of each item: `{ |item, header, order, box| ... }`. Their own `items` stay empty here.
+
+An 832 can hold a large catalog for each of several customers. With `stream: true`, `each_document` gives one catalog at a time, and its items are read only when you ask for them:
+
+```ruby
+products = []
+problems = []
+EdiScanner::Catalog832.new.each_document('catalog.edi', stream: true) do |catalog|
+  customer = catalog.header[:customer_account]
+  catalog.items.each_slice(500) { |batch| batch.each { |item| products << [customer, item] } }
+  problems.concat(catalog.errors)   # a catalog that was cut off has a missing_segment here
+end
+customer, product = products.first
+
+customer                    # => 'SHOP1'
+product[:sku]               # => 'SKU1'
+product[:price]             # => BigDecimal('10.50')
+product[:prices].first      # => { type: 'AWP', amount: BigDecimal('12') }
+products.size               # => 2
+problems                    # => []
+```
+
+- Each item comes once, and a product that the file repeats comes back each time.
+- `errors` and `summary` are `nil` until the last item has been read, and `success?` is `false`. Only then is it known that a catalog was cut off.
+- You can stop halfway. The next catalog is still read from its start. Items that you didn't read in the block can't be read later.
+- This works for every type. An 856 gives each item with its order and box, so an order without items never comes up. Use `parse` if you need those.
 
 In an 855, each ordered line has the vendor's answers to it. A substitute is in the answer, so it never replaces what was ordered:
 
@@ -96,23 +123,33 @@ order[:boxes].first[:items] == order[:items]    # => true
 
 `notice.items` has every item in the shipment. Some vendors have no box level and print the box labels on the item. Those are in `item[:boxes]`, and `order[:boxes]` is empty.
 
+A box is linked to the items below it in the file, as in order, box, item. In the other layout, order, item, box, the box is in `order[:boxes]` without items, and nothing says which item it belongs to. We haven't seen a file like that.
+
 ### What each class reads
 
 | Type | Part | Fields |
 |------|------|--------|
 | 810 | `header` | `invoice_number`, `invoice_date`, `order_number`, `type_code`, `customer_account`, `ship_to_dea`, `due_date` |
-| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `price`, `codes`, `charges`, `taxes` |
+| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `price`, `codes`, `charges`, `taxes`, `errors` |
 | | `summary` | `total`, `line_count`, `charges`, `taxes` |
 | | each charge | `type` (`C` is a charge, `A` an allowance), `code`, `amount`, `description` |
 | | each tax | `type`, `amount` |
+| 832 | `header` | `catalog_type`, `purpose` (`00` is a full catalog, `04` only the changes), `customer_account`, `parties` |
+| | each of `parties` | `role` (such as `BY`, the buyer), `account_number` |
+| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `price`, `quantity` (in stock), `expiration_date`, `manufacturer`, `codes`, `prices`, `packs`, `descriptions`, `references`, `errors` |
+| | each price | `type` (such as `INV`, the invoice price), `amount` |
+| | each pack | `size`, `unit` |
+| | each description | `type`, `code`, `text` |
+| | each reference | `type`, `value`, `description`, `details` |
+| | `summary` | `line_count` |
 | 855 | `header` | `order_number`, `vendor_order_number` |
-| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `quantity`, `unit`, `price`, `codes`, `answers` |
+| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `quantity`, `unit`, `price`, `codes`, `answers`, `errors` |
 | | each answer | `status`, `quantity`, `sku`, `ndc`, `codes` |
 | | `summary` | `line_count` |
 | 856 | `header` | `shipment_number`, `notice_date`, `ship_date`, `carrier`, `tracking_number` |
 | | each of `orders` | `order_number`, `boxes`, `items` |
 | | each box | `label`, `tracking_number`, `items` (not for a box in `item[:boxes]`) |
-| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `codes`, `boxes` |
+| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `codes`, `boxes`, `errors` |
 | | `summary` | `level_count` |
 
 - Quantities and amounts are `BigDecimal`, dates are `Date`, and identifiers are text, so leading zeros are kept.
@@ -135,34 +172,56 @@ parser.parse('invoice.edi').documents.first.header[:customer_account]   # => 'SH
 
 | Option | Meaning |
 |--------|---------|
-| `segment` | The segment to read, such as `N1` |
+| `segment` | The segment to read, such as `N1`. Only a header field can also be in the `ISA` or `GS` |
 | `index` | The place of the value in it, from 1 |
 | `after_qualifier` | Instead of `index`: the code that comes before the value, such as `VN`. In a list, the first one found wins |
 | `qualifier` | Read the segment only if it has this value at this place. In a list, all must match |
+| `transform` | A proc that gets the text from the file and returns the value you want |
+| `required` | `true` for an error on each item without this value. Only for a field of an item |
 
-Your rule replaces the whole default rule, and the field keeps its type. A rule that can't work raises `EdiScanner::ConfigurationError` before any file is read.
+Your rule replaces the whole default rule, and the field keeps its type unless you send a `transform`. A rule that can't work raises `EdiScanner::ConfigurationError` before any file is read.
+
+A `transform` makes the value itself, so it can also read a date or an amount that a vendor writes in its own way:
+
+```ruby
+dashes = ->(text) { text.sub(/\A(\d{5})(\d{4})(\d{2})\z/, '\1-\2-\3') }
+parser = EdiScanner::Invoice810.new(item: { ndc: { segment: 'IT1', after_qualifier: 'N4', transform: dashes } })
+
+parser.parse('invoice.edi').documents.first.items.first[:ndc]   # => '00000-0000-01'
+```
+
+- It isn't called for a value that is missing or damaged.
+- If it returns `nil`, a later line can still fill the field. So `NONE` can become `nil`.
+- If it raises an `ArgumentError`, as `Date.strptime` and `BigDecimal` do for a text they can't read, the value is `nil` and has an error. Any other error is a mistake in the proc, so it is raised.
 
 ### Problems in a file
 
 A problem doesn't stop the reading. `document.errors` has the problems in one document, and `result.errors` those of the file itself:
 
 ```ruby
-result.success?   # => true
-result.errors     # => []
-invoice.errors    # => []
+result.success?                # => true
+result.errors                  # => []
+invoice.errors                 # => []
+invoice.items.first[:errors]   # => []
 ```
+
+`item[:errors]` has the problems in the lines of that item. They are in `document.errors` too.
 
 Each error has an `error_type`, `message`, `segment_type` and `line_number`, and a wrong count also has `expected` and `actual`. A message never contains text from the file.
 
 | `error_type` | Meaning |
 |--------------|---------|
 | `missing_segment` | A start or an end is missing. The file is often cut off |
+| `unread_segment` | A line that was not read, because its start is damaged or it is outside a document. After a damaged start, nothing is read until the next item or the summary, because those lines can belong to another item. When a second document starts without its `ST`, none of it is read |
 | `segment_count_mismatch`, `document_count_mismatch`, `group_count_mismatch` | The file says it has more or fewer parts than were read |
-| `line_count_mismatch`, `level_count_mismatch` | The same, for the lines of an 810 or 855 and the levels of an 856 |
+| `line_count_mismatch`, `level_count_mismatch` | The same, for the lines of an 810, 832 or 855 and the levels of an 856 |
 | `control_number_mismatch` | A start and an end don't belong together |
 | `invalid_format` | A value can't be read |
-| `missing_order` | In an 856, a box or an item whose order isn't there. The item is still in `notice.items` |
+| `missing_value` | An item doesn't have a value that your rule requires. The file itself can be complete |
+| `missing_order` | In an 856, a box or an item whose order isn't there, or whose level number is used twice. The item is still in `notice.items` |
 | `wrong_document_type` | Another type of document is in between |
+
+After `missing_segment`, `unread_segment` or a count that doesn't match, items can be missing. Look for these before you treat a catalog as complete. The others are about a value or a number.
 
 Only a file with nothing but other types raises an error:
 
@@ -174,15 +233,9 @@ rescue EdiScanner::WrongDocumentTypeError => e
 end
 ```
 
-## Reading an 832
+## The older 832 calls
 
-An 832 has no defaults. You describe the whole catalog, in one of the ways below. `Catalog832` keeps one config for both the items and the metadata:
-
-```ruby
-catalog = EdiScanner::Catalog832.new(config: { fields: { sku: { segment: 'LIN', after_qualifier: 'VC' } } })
-catalog.extract_metadata('inventory.edi')
-catalog.each_item('inventory.edi') { |item| puts item[:sku] }
-```
+Use `EdiScanner::Catalog832` in new code. These older calls read only an 832. They have no defaults, so you describe the whole catalog, in one of the ways below.
 
 ### DSL Configuration
 
@@ -312,19 +365,6 @@ metadata = EdiScanner.extract_metadata('file.edi', {
 ```
 
 Metadata extraction stops at the first item segment (LIN) for efficiency.
-
-### Files with Several Catalogs
-
-One 832 file can hold a catalog for each of several customers. `each_catalog` gives the path of each one, to read as usual:
-
-```ruby
-EdiScanner.each_catalog('file.edi') do |path|
-  customer = EdiScanner.extract_metadata(path)[:external_customer_id]
-  EdiScanner.each(path, config: config).each { |item| save(customer, item) }
-end
-```
-
-A file with one catalog is given back as it is. Otherwise each path is a temporary file, deleted when the block ends.
 
 ### Optional Behaviors (Opt-in)
 
