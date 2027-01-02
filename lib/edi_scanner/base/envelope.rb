@@ -189,9 +189,9 @@ module EdiScanner
       end
 
       # Such as a document without its ST, or a second file joined to this one with other separators.
-      # Reported once for each place, at its first segment. Between the ISA and the GS, a TA1 is allowed.
+      # Reported once for each place, at its first segment. Before the first GS, a TA1 is allowed.
       def report_outside(segment)
-        return if @outside_reported || (@open.key?('ISA') && !@open.key?('GS'))
+        return if @outside_reported || (@open.key?('ISA') && @counts['ISA'].zero?)
 
         @outside_reported = true
         @errors << ParseError.new(error_type: :unread_segment, line_number: segment.line_number,

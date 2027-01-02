@@ -85,7 +85,7 @@ An application can replace the rule of any field. It can't add a field. Its rule
 
 ## When a type needs its own code
 
-Only when the file itself numbers its levels, as the `HL` segments of an 856 do for its orders, boxes and items. Then the type replaces `build_document`, and no other shared method. It ends each item with `finish_item`.
+Only when the file itself numbers its levels, as the `HL` segments of an 856 do for its orders, boxes and items. Then the type replaces `build_document`, and no other shared method. It asks `readable_section` about each line first, and ends each item with `finish_item`.
 
 Lines that only belong to the line above them need no code, just `levels`.
 

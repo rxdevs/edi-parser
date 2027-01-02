@@ -412,6 +412,12 @@ class Invoice810Test < Minitest::Test
     assert_equal([[:unread_segment, 3], [:unread_segment, 8], [:unread_segment, 14]], result.errors.map { |error| [error.error_type, error.line_number] })
   end
 
+  def test_a_line_after_a_group_is_reported
+    result = parse_segments([ISA, GS, *invoice(BIG, LINE), 'GE*1*77', LINE, 'IEA*1*000000001'])
+
+    assert_equal([[:unread_segment, 8]], result.errors.map { |error| [error.error_type, error.line_number] })
+  end
+
   # The standard allows a TA1 there, which says that an earlier file has arrived.
   def test_a_line_between_the_isa_and_the_gs_is_not_a_problem
     assert_predicate parse_segments([ISA, 'TA1*000000001*270101*1200*A*000', GS, *invoice(BIG, LINE), 'GE*1*77', 'IEA*1*000000001']), :success?
