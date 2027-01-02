@@ -8,7 +8,7 @@ class LevelsTest < Minitest::Test
 
   class MadeUp999 < EdiScanner::Base::Parser
     DEFAULTS = {
-      document_type: '999', item_segment: 'LIN', summary_segments: [], codes_start: { 'LIN' => 2 },
+      document_type: '999', item_segment: 'LIN', summary_segments: %w[CTT], codes_start: { 'LIN' => 2 },
       header: { number: { segment: 'BCT', index: 1 } },
       item: { sku: { segment: 'LIN', after_qualifier: 'VC' }, note: { segment: 'MSG', index: 1 } },
       price: { amount: { segment: 'CTP', index: 3, type: :decimal }, starts_on: { segment: 'DTM', index: 2 } },
@@ -35,6 +35,11 @@ class LevelsTest < Minitest::Test
 
   def test_a_new_item_ends_the_levels_of_the_last_one
     assert_equal([1, 0], items('LIN**VC*A', 'CTP***5', 'LIN**VC*B', 'DTM*007*20270101', 'QTY*1*10').map { |item| item[:prices].size })
+  end
+
+  def test_the_summary_ends_the_levels
+    assert_equal [{ amount: BigDecimal(5), starts_on: nil, steps: [] }],
+                 items('LIN**VC*A', 'CTP***5', 'CTT*1', 'DTM*007*20270101', 'QTY*1*10')[0][:prices]
   end
 
   private
