@@ -122,6 +122,7 @@ module EdiScanner
       when :item
         parts[:item] = { position: counts[:items] += 1, **blank_section(:item), codes: [] }
         parts[:place] = [order, box]
+        parts[:item_line] = segment.line_number
       end
 
       levels[number] = [order, box] if number

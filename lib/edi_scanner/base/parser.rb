@@ -28,6 +28,7 @@ module EdiScanner
       #
       def initialize(**overrides)
         @defaults = Overrides.apply(self.class::DEFAULTS, overrides)
+        @required = @defaults[:item].select { |_name, rule| rule[:required] }
         # By segment, so that a segment without a rule costs almost nothing.
         @rules = @defaults.except(*Overrides::SETTINGS).transform_values do |fields|
           fields.group_by { |_name, rule| rule[:segment] }
@@ -136,6 +137,7 @@ module EdiScanner
           if segment.id == @defaults[:item_segment]
             finish_item(parts, errors, &)
             parts[:item] = new_item(segment, count += 1, errors)
+            parts[:item_line] = segment.line_number
           end
           read_fields(section, segment, parts[section], errors)
           add_to_lists(section, segment, parts, errors)
@@ -150,16 +152,25 @@ module EdiScanner
       # An item is finished when the next one or the summary starts. A block gets it, and then the document doesn't
       # keep it. parts[:place] is what the item is in besides the document, such as its order and box.
       def finish_item(parts, errors)
-        first_error = parts[:first_error]
-        parts[:first_error] = errors.size # what is found from here on belongs to the next item
         item = parts.delete(:item)
+        item[:errors] = errors_of(item, parts, errors) if item
+        parts[:first_error] = errors.size # what is found from here on belongs to the next item
         return unless item
 
-        item[:errors] = errors.drop(first_error)
         place = parts[:place]
         return yield(item, parts[:header], *place) if block_given?
 
         [parts, *place&.compact].each { |part| part[:items] << item }
+      end
+
+      # Also reports the values that the application requires. One that can't be read has an error already.
+      def errors_of(item, parts, errors)
+        found = errors.drop(parts[:first_error])
+        missing = @required.select do |name, rule|
+          item[name].nil? && found.none? { |error| error.field_name == name && error.segment_type == rule[:segment] }
+        end
+        errors.concat(missing.map { |name, rule| missing_error(name, rule, parts[:item_line]) })
+        errors.drop(parts[:first_error])
       end
 
       def next_section(segment, section)
@@ -262,6 +273,13 @@ module EdiScanner
         when :text then text.delete(INVALID_BYTE) # a name is still useful without it
         else text unless text.include?(INVALID_BYTE)
         end
+      end
+
+      def missing_error(name, rule, line_number)
+        ParseError.new(
+          field_name: name, error_type: :missing_value, segment_type: rule[:segment], line_number: line_number,
+          message: "Can't find #{name} in #{rule[:segment]}"
+        )
       end
 
       def unreadable_error(name, segment)

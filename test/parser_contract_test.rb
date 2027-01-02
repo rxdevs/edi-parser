@@ -36,6 +36,7 @@ class ParserContractTest < Minitest::Test
       sections.each_value.flat_map(&:to_a).each do |name, rule|
         assert_nil OVERRIDES.problem_with(rule, rule[:type]), name
         assert_includes TYPES, rule[:type], name
+        refute rule.key?(:required), 'only an application knows what it needs'
       end
     end
 
@@ -72,6 +73,16 @@ class ParserContractTest < Minitest::Test
       end
     end
 
+    define_method("test_#{number}_reports_a_missing_required_value") do
+      rule = { segment: defaults[:item_segment], after_qualifier: 'VN', required: true }
+      with_documents(number, [['HL*1**I', "#{defaults[:item_segment]}*1*1*EA*1**VN*A", 'HL*2**I', "#{defaults[:item_segment]}*2*1*EA*1**XX*B"]]) do |path|
+        errors = parser.new(item: { sku: rule }).parse(path).documents[0].items.map { |item| item[:errors].select { |error| error.field_name == :sku } }
+
+        assert_equal [0, 1], errors.map(&:size)
+        assert_includes [6, 7], errors[1][0].line_number, 'the first line of the item'
+      end
+    end
+
     # While streaming, the problems at the end come too late to do something with the item.
     define_method("test_#{number}_item_has_the_problems_in_its_own_lines") do
       start = defaults[:item_segment]
@@ -80,7 +91,7 @@ class ParserContractTest < Minitest::Test
       body = ["ZZ1*\xFF", 'HL*1**I', "#{start}*X*1", 'HL*2**I', "#{start}*5*1", 'HL*3**I', "#{start}*Y*1", "#{defaults[:summary_segments].last}*\xFF"]
       with_documents(number, [body]) do |path|
         found = []
-        at_the_end = parser.new(**rules).each_item(path) { |item, *| found << item[:errors].map(&:field_name).grep(:quantity) }
+        at_the_end = parser.new(**rules).each_item(path) { |item, *| found << item[:errors].filter_map(&:field_name) }
 
         assert_equal [[:quantity], [], [:quantity]], found
         assert_equal [rules[:header].keys[0], :quantity, :quantity, rules[:summary].keys[0]], at_the_end.map(&:field_name).compact

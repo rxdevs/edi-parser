@@ -7,7 +7,7 @@ module EdiScanner
     module Overrides
       # What a type is. Everything else in DEFAULTS is a section of fields that an application can override.
       SETTINGS = %i[document_type item_segment summary_segments codes_start lists levels].freeze
-      OPTIONS = %i[segment index after_qualifier qualifier type transform].freeze
+      OPTIONS = %i[segment index after_qualifier qualifier type transform required].freeze
       OUTSIDE = %w[SE GE IEA].freeze # the end of a document, a group and a file
       AROUND = %w[ISA GS].freeze # before every document, so only a header field can be there
 
@@ -34,7 +34,7 @@ module EdiScanner
 
       def check(section, name, rule, fields)
         problem = fields.key?(name) ? problem_with(rule, fields[name][:type]) : 'is not a field of this type'
-        problem ||= place_problem(section, rule) || transform_problem(rule)
+        problem ||= place_problem(section, rule) || transform_problem(rule) || required_problem(section, rule)
         raise ConfigurationError, "#{section} #{name.inspect} #{problem}" if problem
       end
 
@@ -82,6 +82,13 @@ module EdiScanner
 
       def transform_problem(rule)
         'needs a proc as its transform' if rule.key?(:transform) && !rule[:transform].respond_to?(:call)
+      end
+
+      def required_problem(section, rule)
+        return unless rule.key?(:required)
+        return 'needs true or false as required' unless [true, false].include?(rule[:required])
+
+        "can't be required, only an item field can" unless section == :item
       end
 
       # Each SAC is one charge, so a charge read from two segments would become two charges,

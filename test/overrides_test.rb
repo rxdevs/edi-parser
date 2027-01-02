@@ -121,6 +121,41 @@ class OverridesTest < Minitest::Test
     assert_equal ['NAME'], read
   end
 
+  def test_a_required_value_that_is_missing_is_an_error_of_the_item
+    rules = { sku: { segment: 'IT1', after_qualifier: 'VN', required: true }, name: { segment: 'PID', index: 5, required: true } }
+    lines = ['BIG*20270101*INV1', 'IT1*1*2*EA*1**VN*A', 'PID*F****ONE', 'IT1*2*2*EA*1**N4*00000000001', 'PID*F****TWO', 'IT1*3*2*EA*1', 'TDS*600']
+    document = parse_documents(EdiScanner::Invoice810.new(item: rules), lines).documents[0]
+
+    assert_equal([[], [[:sku, 'IT1', 7]], [[:sku, 'IT1', 9], [:name, 'PID', 9]]],
+                 document.items.map { |item| item[:errors].map { |error| [error.field_name, error.segment_type, error.line_number] } })
+    assert_equal [%i[missing_value], 3, "Can't find sku in IT1"],
+                 [document.errors.map(&:error_type).uniq, document.errors.size, document.errors[0].message]
+  end
+
+  # One problem is one error. A value that the proc turned into nil is missing for the application.
+  def test_an_unreadable_required_value_has_one_error
+    unreadable = invoice(item: { price: { segment: 'IT1', index: 3, required: true } })
+    turned_to_nil = invoice(item: { sku: { segment: 'IT1', index: 7, required: true, transform: ->(_text) {} } })
+
+    assert_equal([%i[invalid_format], %i[missing_value]], [unreadable, turned_to_nil].map { |document| document.errors.map(&:error_type) })
+  end
+
+  # The answer has a quantity of its own. Its problem must not hide that the line has none.
+  def test_a_problem_in_a_part_of_the_item_does_not_hide_a_missing_value
+    parser = EdiScanner::Acknowledgement855.new(item: { quantity: { segment: 'PO1', index: 2, required: true } })
+    errors = parse_documents(parser, ['BAK*06*AD*PO1', 'PO1*1**EA', 'ACK*IA*X*EA']).documents[0].items[0][:errors]
+
+    assert_equal([%w[ACK invalid_format], %w[PO1 missing_value]], errors.map { |error| [error.segment_type, error.error_type.to_s] })
+  end
+
+  def test_only_an_item_field_can_be_required
+    assert_refused "header :order_number can't be required, only an item field can",
+                   header: { order_number: { segment: 'BIG', index: 4, required: true } }
+    assert_refused "charge :code can't be required, only an item field can", charge: { code: { segment: 'SAC', index: 2, required: true } }
+    assert_refused 'item :sku needs true or false as required', item: { sku: { segment: 'IT1', index: 7, required: 'yes' } }
+    assert_predicate invoice(item: { sku: { segment: 'IT1', index: 30, required: false } }), :success?
+  end
+
   def test_the_line_count_can_come_from_another_segment
     error = invoice(summary: { line_count: { segment: 'TDS', index: 2 } }).errors[0]
 

@@ -175,6 +175,7 @@ parser.parse('invoice.edi').documents.first.header[:customer_account]   # => 'SH
 | `after_qualifier` | Instead of `index`: the code that comes before the value, such as `VN`. In a list, the first one found wins |
 | `qualifier` | Read the segment only if it has this value at this place. In a list, all must match |
 | `transform` | A proc that gets the text from the file and returns the value you want |
+| `required` | `true` for an error on each item without this value. Only for a field of an item |
 
 Your rule replaces the whole default rule, and the field keeps its type unless you send a `transform`. A rule that can't work raises `EdiScanner::ConfigurationError` before any file is read.
 
@@ -213,6 +214,7 @@ Each error has an `error_type`, `message`, `segment_type` and `line_number`, and
 | `line_count_mismatch`, `level_count_mismatch` | The same, for the lines of an 810, 832 or 855 and the levels of an 856 |
 | `control_number_mismatch` | A start and an end don't belong together |
 | `invalid_format` | A value can't be read |
+| `missing_value` | An item doesn't have a value that your rule requires. The file itself can be complete |
 | `missing_order` | In an 856, a box or an item whose order isn't there. The item is still in `notice.items` |
 | `wrong_document_type` | Another type of document is in between |
 
