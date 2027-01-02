@@ -138,12 +138,14 @@ module EdiScanner
           finish_item(parts, errors, &) unless section == :item
           next unless section
 
+          pairs = nil
           if segment.id == @defaults[:item_segment]
             finish_item(parts, errors, &)
-            parts[:item] = new_item(segment, count += 1, errors)
+            pairs = read_codes(segment, errors)
+            parts[:item] = { position: count += 1, **blank_section(:item), codes: pairs }
             parts[:item_line] = segment.line_number
           end
-          read_fields(section, segment, parts[section], errors)
+          read_fields(section, segment, parts[section], errors, pairs)
           add_to_lists(section, segment, parts, errors)
         end
 
@@ -196,13 +198,10 @@ module EdiScanner
         section
       end
 
-      def new_item(segment, position, errors)
-        { position: position, **blank_section(:item), codes: read_codes(segment, errors) }
-      end
-
       def read_codes(segment, errors)
         codes = codes(segment)
-        errors << unreadable_error(:codes, segment) if codes.flatten.any? { |text| text.include?(INVALID_BYTE) }
+        damaged = codes.any? { |pair| pair.any? { |text| text.include?(INVALID_BYTE) } }
+        errors << unreadable_error(:codes, segment) if damaged
         codes
       end
 
@@ -217,7 +216,11 @@ module EdiScanner
       def add_to_lists(section, segment, parts, errors)
         open = (parts[:open] ||= []) # the levels that this segment can be in, the innermost last
         open.pop until open.empty? || holds?(open.last.first, segment)
-        owner, values = open.last || (@lists.key?(section) ? [section, parts[section]] : [:summary, parts[:summary]])
+        owner, values = open.last
+        if owner.nil?
+          owner = @lists.key?(section) ? section : :summary
+          values = parts[owner]
+        end
 
         started = @lists.dig(owner, segment.id)
         return (read_fields(owner, segment, values, errors) if open.any?) unless started
@@ -246,8 +249,7 @@ module EdiScanner
       end
 
       # Fills values from one segment. The first value found for a field wins.
-      def read_fields(section, segment, values, errors)
-        pairs = nil
+      def read_fields(section, segment, values, errors, pairs = nil)
         @rules[section][segment.id]&.each do |name, rule|
           next unless values[name].nil?
           next unless rule[:qualifier].all? { |index, allowed| allowed.include?(segment[index]) }
