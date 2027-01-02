@@ -15,6 +15,7 @@ module EdiScanner
     # Where each value is in a standard 810. To read one more field, add one line.
     DEFAULTS = {
       document_type: '810',
+      first_segment: 'BIG',
       item_segment: 'IT1',
       summary_segments: %w[TDS CTT], # the lines end here
       codes_start: { 'IT1' => 6 },

@@ -505,11 +505,11 @@ class Invoice810Test < Minitest::Test
     end
   end
 
-  # Only an item ends there. The header and the summary have no next one that the lines could belong to.
-  def test_the_header_and_the_summary_go_on_after_a_damaged_line
-    invoice = only_invoice("N\xFF1*BY*X", BIG, LINE, TDS, "C\xFFTT*1", 'SAC*C*D240***250')
+  # After the total there is no next item that the lines could belong to.
+  def test_only_the_summary_goes_on_after_a_damaged_line
+    invoice = only_invoice(BIG, "IT\xFF1*1*2*EA*5", 'SAC*C*D240***250', LINE, TDS, "C\xFFTT*1", 'SAC*C*D240***300')
 
-    assert_equal ['INV001', 1, 1], [invoice.header[:invoice_number], invoice.items.size, invoice.summary[:charges].size]
+    assert_equal ['INV001', 1, [3]], [invoice.header[:invoice_number], invoice.items.size, invoice.summary[:charges].map { |charge| charge[:amount] }]
     assert_equal [%i[unread_segment] * 2, []], [invoice.errors.map(&:error_type), invoice.items[0][:errors]]
   end
 
@@ -548,9 +548,9 @@ class Invoice810Test < Minitest::Test
   end
 
   def test_keeps_utf8_text_and_drops_invalid_bytes
-    items = only_invoice(BIG, LINE, "PID*F****100 \u00B5g", LINE, "PID*F****100 \xB5g").items
+    items = only_invoice(BIG, LINE, "PID*F****100 \u00B5g", LINE, "PID*F****100 \xB5g", LINE, "PID*F****\xB5 100 \xB5").items
 
-    assert_equal(["100 \u00B5g", '100 g'], items.map { |item| item[:name] })
+    assert_equal(["100 \u00B5g", '100 g', '100'], items.map { |item| item[:name] })
   end
 
   private

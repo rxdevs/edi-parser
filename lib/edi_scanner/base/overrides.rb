@@ -6,7 +6,7 @@ module EdiScanner
     # A rule that can't work raises at once, so a typo is not mistaken for a missing value.
     module Overrides
       # What a type is. Everything else in DEFAULTS is a section of fields that an application can override.
-      SETTINGS = %i[document_type item_segment summary_segments codes_start lists levels].freeze
+      SETTINGS = %i[document_type first_segment item_segment summary_segments codes_start lists levels].freeze
       OPTIONS = %i[segment index after_qualifier qualifier type transform required].freeze
       OUTSIDE = %w[SE GE IEA].freeze # the end of a document, a group and a file
 

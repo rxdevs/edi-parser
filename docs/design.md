@@ -38,6 +38,7 @@ Each type has one frozen hash with everything about where a field is. These keys
 | Key | Meaning |
 | --- | --- |
 | `document_type` | The number in `ST`, such as `'855'` |
+| `first_segment` | The segment after `ST`, such as `BIG`. When it comes again, the document ends there, because the lines between two documents are lost |
 | `item_segment` | The segment that starts an item |
 | `summary_segments` | The segments that end the items |
 | `codes_start` | For a segment with pairs of a code and a value: the place of the first pair |
@@ -76,7 +77,7 @@ An application can replace the rule of any field. It can't add a field. Its rule
 - Memory doesn't grow with the number of lines, except for the values that the application asked for and the problems found.
 - Every document has `position`, `control_number`, `header`, `items`, `summary`, `errors` and `success?`.
 - A value that isn't in the file is `nil`. One that can't be read is `nil` and has an error. Only a name keeps its readable part, if it has one, without an error.
-- An item never gets a line that can belong to another one. After a line whose start is damaged, the rest of that item is skipped, and the item has an error.
+- A value never goes to a place where it may not belong. After a line whose start is damaged, nothing is read until the next item or the summary, and there is an error. What is missing stays `nil`.
 - Quantities and amounts are `BigDecimal`, never `Float`. Identifiers are text, so leading zeros stay.
 - Every line is kept, also a repeated one or one with quantity 0. Nothing is merged or dropped quietly.
 - Each item has the `errors` in its own lines. They are in the document's `errors` too.

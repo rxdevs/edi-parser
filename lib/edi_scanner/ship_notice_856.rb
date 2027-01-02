@@ -26,6 +26,7 @@ module EdiScanner
     # Where each value is in a standard 856. To read one more field, add one line.
     DEFAULTS = {
       document_type: '856',
+      first_segment: 'BSN',
       item_segment: 'LIN', # holds an item's codes; the item itself starts at its HL
       summary_segments: %w[CTT],
       codes_start: { 'LIN' => 2 },
@@ -92,7 +93,7 @@ module EdiScanner
         next unless section
 
         if section == :item && segment.id == @defaults[:item_segment]
-          parts[:item][:codes] += read_codes(segment, errors)
+          parts[:item][:codes].concat(read_codes(segment, errors))
         end
         read_fields(section, segment, parts[section], errors)
         add_to_lists(section, segment, parts, errors)

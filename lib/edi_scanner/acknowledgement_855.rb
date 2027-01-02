@@ -17,6 +17,7 @@ module EdiScanner
     # Where each value is in a standard 855. To read one more field, add one line.
     DEFAULTS = {
       document_type: '855',
+      first_segment: 'BAK',
       item_segment: 'PO1',
       summary_segments: %w[CTT], # the lines end here
       codes_start: { 'PO1' => 6, 'ACK' => 7 },

@@ -201,6 +201,24 @@ class Catalog832Test < Minitest::Test
     assert_equal [[], [], { line_count: 1 }], [kept.items.to_a, kept.errors, kept.summary]
   end
 
+  # A copy would go on reading after the block, and get the items of the next customer.
+  def test_a_streamed_catalog_can_not_be_copied
+    with_documents('832', [[BCT, LINE]]) do |path|
+      EdiScanner::Catalog832.new.each_document(path, stream: true) do |catalog|
+        %i[dup clone].each { |copy| assert_raises(TypeError) { catalog.public_send(copy) } }
+      end
+    end
+  end
+
+  def test_a_stop_iteration_in_a_proc_does_not_look_like_the_end_of_the_catalog
+    parser = EdiScanner::Catalog832.new(item: { sku: { segment: 'LIN', after_qualifier: 'VC', transform: ->(text) { text == 'SKU2' ? raise(StopIteration) : text } } })
+    with_documents('832', [[BCT, 'LIN**VC*SKU1', 'LIN**VC*SKU2', 'LIN**VC*SKU3']]) do |path|
+      [-> { parser.parse(path) }, -> { parser.each_document(path, stream: true) { |catalog| catalog.items.to_a } }].each do |read|
+        assert_equal 'The transform of sku raised StopIteration', assert_raises(EdiScanner::Error, &read).message
+      end
+    end
+  end
+
   # An application's own StopIteration must not look like the end of the catalog.
   def test_an_error_in_the_application_is_raised
     with_documents('832', [[BCT, LINE, LINE]]) do |path|
