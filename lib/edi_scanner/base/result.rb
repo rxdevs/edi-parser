@@ -67,6 +67,11 @@ module EdiScanner
 
       private
 
+      # A copy wouldn't know that the original is closed, and would read the items of the next document.
+      def initialize_copy(_other)
+        raise TypeError, "A streamed document can't be copied"
+      end
+
       def next_item
         return if @finished
         raise Error, 'Read the items in the block that got the document' if @closed

@@ -47,8 +47,9 @@ module EdiScanner
       # Problems with the file itself. Complete once each_transaction has finished.
       attr_reader :errors
 
-      def initialize(file_path)
+      def initialize(file_path, first_segment)
         @file_path = file_path
+        @first_segment = first_segment
         @errors = []
         @open = {}
         @counts = Hash.new(0)
@@ -113,6 +114,8 @@ module EdiScanner
         @open.each_value { |segment| yield segment.with(elements: segment.elements.map(&:dup)) }
         while (segment = next_segment)
           break if CLOSED_BY.key?(segment.id) || CLOSED_BY.value?(segment.id)
+          # A second one starts another document, perhaps another customer's, and the lines between the two are lost.
+          break if segment.id == @first_segment && @transaction.first_lines.key?(segment.id)
 
           @counts['ST'] += 1
           @transaction.first_lines[segment.id] ||= segment.line_number

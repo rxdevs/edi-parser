@@ -111,6 +111,33 @@ class ParserContractTest < Minitest::Test
       assert_empty(items[1][:errors].select { |error| error.error_type == :unread_segment })
     end
 
+    # The damaged line can be the start of the first item. Then the lines after it aren't those of the header.
+    define_method("test_#{number}_gives_the_header_no_lines_after_a_damaged_one") do
+      field = sections[:header].keys.first
+      with_field = parser.new(header: { field => { segment: 'ZZ1', index: 1 } })
+      item = ['HL*1**I', "#{defaults[:item_segment]}*1*1"]
+      headers = parse_documents(with_field, ['ZZ1*A', "\xFFHL*1", 'ZZ1*B', item], ["\xFFHL*1", 'ZZ1*B', item]).documents
+
+      assert_equal(['A', nil], headers.map { |document| document.header[field] })
+      assert_equal([[:unread_segment, 1]] * 2, headers.map { |document| [document.errors[0].error_type, document.items.size] })
+    end
+
+    # When the lines between two documents are lost, the items of the second one must not go to the first.
+    define_method("test_#{number}_ends_a_document_where_the_next_one_starts") do
+      first = defaults[:first_segment]
+      body = [first, 'HL*1**I', "#{defaults[:item_segment]}*1*1"]
+      with_documents(number, [body + body, body]) do |path|
+        result = parser.new.parse(path)
+        streamed = []
+        parser.new.each_document(path, stream: true) { |document| streamed << document.items.count }
+
+        assert_includes sections[:header].values.map { |rule| rule[:segment] }, first
+        assert_equal [[1, 1], [1, 1]], [result.documents.map { |document| document.items.size }, streamed]
+        assert_equal [:unread_segment, 7], [result.errors[0].error_type, result.errors[0].line_number]
+        assert_includes result.documents[0].errors.map(&:error_type), :missing_segment
+      end
+    end
+
     define_method("test_#{number}_documents_share_no_text") do
       field = sections[:header].find { |_name, rule| rule[:type].nil? }.first
       with_documents(number, [[], []]) do |path|

@@ -146,6 +146,13 @@ class ShipNotice856Test < Minitest::Test
     assert_equal [nil, nil, 'PO1'], [*notice.header.values_at(:tracking_number, :ship_date), notice.orders[0][:order_number]]
   end
 
+  def test_the_header_gets_no_values_of_an_order_whose_level_is_damaged
+    notice = only_notice(BSN, SHIPMENT, "H\xFFL*2*1*O", 'PRF*PO1', 'REF*2I*X', 'DTM*011*20270109', 'HL*3*2*I', LINE)
+
+    assert_equal [nil, nil], notice.header.values_at(:tracking_number, :ship_date)
+    assert_equal(%i[unread_segment missing_order], notice.errors.map(&:error_type))
+  end
+
   def test_streamed_items_come_with_their_order_and_box
     with_documents('856', [[BSN, SHIPMENT, 'HL*2*1*O', 'PRF*PO1', 'HL*3*2*P', 'MAN*GM*BOX1', 'HL*4*3*I', 'LIN**VN*A', 'HL*5*2*I', 'LIN**VN*B']]) do |path|
       EdiScanner::ShipNotice856.new.each_document(path, stream: true) do |notice|

@@ -15,6 +15,7 @@ module EdiScanner
     # Where each value is in a standard 832. To read one more field, add one line.
     DEFAULTS = {
       document_type: '832',
+      first_segment: 'BCT',
       item_segment: 'LIN',
       summary_segments: %w[CTT],
       codes_start: { 'LIN' => 2 },

@@ -91,7 +91,7 @@ module EdiScanner
 
       # Yields each document of this type, and returns the problems with the file itself.
       def each_transaction(file_path)
-        envelope = Envelope.new(file_path)
+        envelope = Envelope.new(file_path, @defaults[:first_segment])
         found = false
         other_types = []
 
@@ -176,16 +176,16 @@ module EdiScanner
         errors.drop(parts[:first_error])
       end
 
-      # An unreadable segment in an item can be the start of the next one. So nil until the next start that can be
-      # read: for the lines in between, no value is better than one on the wrong item.
+      # An unreadable segment can be the start of an item. So nil until the next start that can be read: for the
+      # lines in between, no value is better than one in the wrong place. Nothing starts after the summary.
       def readable_section(segment, section, errors)
         return section if segment.readable?
 
         errors << ParseError.new(
           error_type: :unread_segment, line_number: segment.line_number,
-          message: "Can't read this segment's ID, so it was not read. In an item, the rest of the item wasn't either"
+          message: "Can't read this segment's ID. Before the summary, nothing is read until the next item"
         )
-        section if %i[header summary].include?(section)
+        section if section == :summary
       end
 
       def next_section(segment, section)
@@ -257,6 +257,8 @@ module EdiScanner
           values[name] = rule[:transform] ? rule[:transform].call(value.dup) : value # codes can hold it too
         rescue ArgumentError # how Date, BigDecimal and Integer say that they can't read a text
           errors << unreadable_error(name, segment)
+        rescue StopIteration # to a streamed document, that would be the end of its items
+          raise Error, "The transform of #{name} raised StopIteration"
         end
         values
       end
@@ -286,7 +288,7 @@ module EdiScanner
         when :cents then BigDecimal(text) / 100 if text.match?(WHOLE_NUMBER)
         when :integer then text.to_i if text.match?(WHOLE_NUMBER)
         when :date then Date.strptime(text, '%Y%m%d') if text.match?(DATE)
-        when :text then text.delete(INVALID_BYTE)[/\S.*/m] # a name is still useful without it
+        when :text then text.delete(INVALID_BYTE).strip[/.+/m] # a name is still useful without it
         else text unless text.include?(INVALID_BYTE)
         end
       end
