@@ -94,7 +94,7 @@ problems                    # => []
 - Each item comes once, and a product that the file repeats comes back each time.
 - `errors` and `summary` are `nil` until the last item has been read, and `success?` is `false`. Only then is it known that a catalog was cut off.
 - You can stop halfway. The next catalog is still read from its start. Items that you didn't read in the block can't be read later.
-- This works for every type. An 856 gives each item with its order and box.
+- This works for every type. An 856 gives each item with its order and box, so an order without items never comes up. Use `parse` if you need those.
 
 In an 855, each ordered line has the vendor's answers to it. A substitute is in the answer, so it never replaces what was ordered:
 
@@ -122,6 +122,8 @@ order[:boxes].first[:items] == order[:items]    # => true
 ```
 
 `notice.items` has every item in the shipment. Some vendors have no box level and print the box labels on the item. Those are in `item[:boxes]`, and `order[:boxes]` is empty.
+
+A box is linked to the items below it in the file, as in order, box, item. In the other layout, order, item, box, the box is in `order[:boxes]` without items, and nothing says which item it belongs to. We haven't seen a file like that.
 
 ### What each class reads
 
