@@ -113,10 +113,11 @@ class ParserContractTest < Minitest::Test
 
     define_method("test_#{number}_documents_share_no_text") do
       field = sections[:header].find { |_name, rule| rule[:type].nil? }.first
-      change = ->(text) { text << '-X' }
-      result = parse_documents(parser.new(header: { field => { segment: 'ISA', index: 6, transform: change } }), [], [])
+      with_documents(number, [[], []]) do |path|
+        documents = parser.new(header: { field => { segment: 'ISA', index: 6 } }).to_enum(:each_document, path)
 
-      assert_equal(%w[SENDER-X SENDER-X], result.documents.map { |document| document.header[field] })
+        assert_equal(%w[SENDER-X SENDER-X], documents.map { |document| document.header[field] << '-X' })
+      end
     end
 
     define_method("test_#{number}_streams_the_same_document") do
