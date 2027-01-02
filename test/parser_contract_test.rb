@@ -4,6 +4,8 @@ require 'test_helper'
 
 # Every type follows docs/design.md. A new one is checked here without a change to this file.
 class ParserContractTest < Minitest::Test
+  include TestHelper
+
   BASE = EdiScanner::Base::Parser
   OVERRIDES = EdiScanner::Base::Overrides
   TYPES = [nil, :text, :decimal, :cents, :integer, :date].freeze
@@ -37,6 +39,21 @@ class ParserContractTest < Minitest::Test
       end
     end
 
+    # One document can be a whole catalog, so neither a line nor a finished item may stay in memory.
+    define_method("test_#{number}_forgets_each_line") do
+      with_documents(number, [['HL*1**I', "#{defaults[:item_segment]}*1*1"] * 1000]) do |path|
+        parser.new.each_document(path) { assert_operator in_memory(EdiScanner::Base::Segment), :<, 50 }
+        count = 0
+        parser.new.each_item(path) do
+          next unless ((count += 1) % 500).zero?
+
+          assert_operator in_memory(EdiScanner::Base::Segment), :<, 50
+          assert_operator in_memory(Hash) { |hash| hash.key?(:position) && hash[:position] > 100 }, :<, 50
+        end
+        assert_equal 1000, count
+      end
+    end
+
     define_method("test_#{number}_lists_name_real_sections") do
       assert_empty defaults[:lists].flat_map { |part, lists| [part, *lists.values] } - sections.keys
       sections.each_key { |section| OVERRIDES.check_one_segment(section, defaults) }
@@ -47,5 +64,12 @@ class ParserContractTest < Minitest::Test
 
       assert_empty [defaults[:item_segment], *rules.map { |rule| rule[:segment] }].compact - defaults[:codes_start].keys
     end
+  end
+
+  private
+
+  def in_memory(type, &)
+    GC.start
+    ObjectSpace.each_object(type).count(&)
   end
 end

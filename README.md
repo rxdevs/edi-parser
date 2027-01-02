@@ -57,6 +57,18 @@ numbers   # => ['INV001']
 errors    # => []
 ```
 
+When one document is itself very large, `each_item` keeps only one item. It knows only at the end that a file was cut off:
+
+```ruby
+lines = []
+errors = EdiScanner::Invoice810.new.each_item('invoice.edi') { |item, header| lines << [header[:invoice_number], item[:name]] }
+
+lines.first   # => ['INV001', 'PRODUCT ONE']
+errors        # => []
+```
+
+An 856 also gives the order and box of each item: `{ |item, header, order, box| ... }`. Their own `items` stay empty here.
+
 In an 855, each ordered line has the vendor's answers to it. A substitute is in the answer, so it never replaces what was ordered:
 
 ```ruby

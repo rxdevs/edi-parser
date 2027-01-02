@@ -24,9 +24,13 @@ module EdiScanner
       #
       def initialize(**overrides)
         @defaults = Overrides.apply(self.class::DEFAULTS, overrides)
+        # By segment, so that a segment without a rule costs almost nothing.
+        @rules = @defaults.except(*Overrides::SETTINGS).transform_values do |fields|
+          fields.group_by { |_name, rule| rule[:segment] }
+        end
       end
 
-      # Reads the whole file and returns every document. For a large file, use each_document.
+      # Reads the whole file and returns every document. For a large file, use each_document or each_item.
       #
       # @param file_path [String] Path to the EDI file
       # @return [Base::Result]
@@ -38,7 +42,7 @@ module EdiScanner
         Result.new(documents: documents, errors: errors)
       end
 
-      # Yields each document as soon as it has been read, so only one is in memory at a time.
+      # Yields each document as soon as it has been read, so only the values of one are in memory at a time.
       #
       # @param file_path [String] Path to the EDI file
       # @yield [Base::Document]
@@ -46,14 +50,37 @@ module EdiScanner
       # @raise [WrongDocumentTypeError] when the file holds only other document types
       #
       def each_document(file_path)
-        envelope = Envelope.new(file_path, @defaults[:document_type])
+        each_transaction(file_path) { |transaction| yield build_document(transaction) }
+      end
+
+      # Yields each item as soon as it has been read and keeps none, for a document that is itself very large.
+      # A cut-off file or a wrong count is known only after the last item.
+      #
+      # @param file_path [String] Path to the EDI file
+      # @yield [Hash, Hash] the item and the header of its document. An 856 also gives the item's order and box
+      # @return [Array<ParseError>] every problem in the documents, then those with the file itself
+      # @raise [WrongDocumentTypeError] when the file holds only other document types
+      #
+      def each_item(file_path)
+        errors = []
+        file_errors = each_transaction(file_path) do |transaction|
+          errors.concat(build_document(transaction) { |*item_and_place| yield(*item_and_place) }.errors)
+        end
+        errors + file_errors
+      end
+
+      private
+
+      # Yields each document of this type, and returns the problems with the file itself.
+      def each_transaction(file_path)
+        envelope = Envelope.new(file_path)
         found = false
         other_types = []
 
         envelope.each_transaction do |transaction|
           if transaction.type == @defaults[:document_type]
             found = true
-            yield build_document(transaction)
+            yield transaction
           else
             other_types |= [transaction.type]
             envelope.errors << wrong_type_error(transaction)
@@ -63,8 +90,6 @@ module EdiScanner
         reject_other_types(other_types) unless found
         envelope.errors
       end
-
-      private
 
       def reject_other_types(types)
         # A type that isn't three digits means a cut-off file, not another kind of file.
@@ -76,32 +101,43 @@ module EdiScanner
 
       def wrong_type_error(transaction)
         ParseError.new(
-          error_type: :wrong_document_type, segment_type: 'ST', line_number: transaction.segments.first.line_number,
+          error_type: :wrong_document_type, segment_type: 'ST', line_number: transaction.opening.line_number,
           expected: @defaults[:document_type], actual: transaction.type,
           message: "Document #{transaction.position} is not an #{@defaults[:document_type]}"
         )
       end
 
       # Reads the header, the items and the summary. Only a type with more levels replaces this.
-      def build_document(transaction)
-        errors = transaction.errors
-        parts = { header: blank_section(:header), summary: blank_section(:summary) }
-        items = []
+      def build_document(transaction, &)
+        parts = { header: blank_section(:header), items: [], summary: blank_section(:summary) }
+        errors = []
+        count = 0
         section = :header
 
         transaction.segments.each do |segment|
           section = next_section(segment, section)
           if segment.id == @defaults[:item_segment]
-            parts[:item] = new_item(segment, items.size + 1, errors)
-            items << parts[:item]
+            finish_item(parts, &)
+            parts[:item] = new_item(segment, count += 1, errors)
           end
           read_fields(section, segment, parts[section], errors)
           add_to_lists(section, segment, parts, errors)
         end
 
-        check_count(:line_count, transaction, parts[:summary], items.size)
+        finish_item(parts, &)
+        check_count(:line_count, transaction, parts[:summary], count, errors)
         Document.new(position: transaction.position, control_number: transaction.control_number,
-                     header: parts[:header], items: items, summary: parts[:summary], errors: errors)
+                     errors: transaction.errors + errors, **parts.slice(:header, :items, :summary))
+      end
+
+      # An item is finished when the next one starts. A block gets it, and then the document doesn't keep it.
+      # place: what the item is in besides the document, such as its order and box.
+      def finish_item(parts, *place)
+        item = parts.delete(:item)
+        return unless item
+        return yield(item, parts[:header], *place) if block_given?
+
+        [parts, *place.compact].each { |part| part[:items] << item }
       end
 
       def next_section(segment, section)
@@ -138,22 +174,21 @@ module EdiScanner
         end
       end
 
-      def check_count(field, transaction, summary, actual)
+      def check_count(field, transaction, summary, actual, errors)
         printed = summary[field]
         return if printed.nil? || printed == actual
 
         source = @defaults[:summary][field][:segment]
-        line_number = transaction.segments.find { |segment| segment.id == source }.line_number
-        transaction.errors << ParseError.new(
-          error_type: :"#{field}_mismatch", segment_type: source, line_number: line_number,
+        errors << ParseError.new(
+          error_type: :"#{field}_mismatch", segment_type: source, line_number: transaction.first_lines[source],
           expected: printed, actual: actual, message: "#{source} says #{printed}, read #{actual}"
         )
       end
 
       # Fills values from one segment. The first value found for a field wins.
       def read_fields(section, segment, values, errors)
-        @defaults[section].each do |name, rule|
-          next unless rule[:segment] == segment.id && values[name].nil?
+        @rules[section][segment.id]&.each do |name, rule|
+          next unless values[name].nil?
 
           text = find_text(rule, segment)
           next if text.nil?

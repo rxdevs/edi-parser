@@ -72,14 +72,18 @@ module EdiScanner
 
     private
 
-    def build_document(transaction)
-      errors = transaction.errors
+    def build_document(transaction, &)
       parts = { header: blank_section(:header), summary: blank_section(:summary), orders: [], items: [] }
+      errors = []
       levels = {}
+      counts = Hash.new(0)
       section = :header
 
       transaction.segments.each do |segment|
-        section = start_level(segment, parts, levels, errors) if segment.id == 'HL'
+        if segment.id == 'HL'
+          finish_item(parts, *parts[:place], &)
+          section = start_level(segment, parts, levels, counts, errors)
+        end
         section = :summary if @defaults[:summary_segments].include?(segment.id)
         next unless section
 
@@ -90,15 +94,16 @@ module EdiScanner
         add_to_lists(section, segment, parts, errors)
       end
 
-      level_count = transaction.segments.count { |segment| segment.id == 'HL' }
-      check_count(:level_count, transaction, parts[:summary], level_count)
-      Document.new(position: transaction.position, control_number: transaction.control_number, errors: errors,
-                   **parts.slice(:header, :orders, :items, :summary))
+      finish_item(parts, *parts[:place], &)
+      check_count(:level_count, transaction, parts[:summary], counts[:levels], errors)
+      Document.new(position: transaction.position, control_number: transaction.control_number,
+                   errors: transaction.errors + errors, **parts.slice(:header, :orders, :items, :summary))
     end
 
     # Puts a new order, box or item in its place, and returns its section.
     # Box labels can't link them, because a label can repeat.
-    def start_level(segment, parts, levels, errors)
+    def start_level(segment, parts, levels, counts, errors)
+      counts[:levels] += 1
       number, parent, code = (1..3).map { |index| segment[index] }
       errors << unreadable_error(:level, segment) unless code&.match?(LEVEL_CODE)
       section = LEVELS[code]
@@ -112,8 +117,8 @@ module EdiScanner
         box = parts[:box] = { **blank_section(:box), items: [] }
         order[:boxes] << box if order
       when :item
-        item = parts[:item] = { position: parts[:items].size + 1, **blank_section(:item), codes: [] }
-        [parts, order, box].compact.each { |part| part[:items] << item }
+        parts[:item] = { position: counts[:items] += 1, **blank_section(:item), codes: [] }
+        parts[:place] = [order, box]
       end
 
       levels[number] = [order, box] if number

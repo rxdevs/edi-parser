@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - `EdiScanner::Invoice810` reads EDI 810 invoices: one document per invoice, with exact amounts and checks that
-  the file is complete. `each_document` keeps only one invoice in memory at a time
+  the file is complete. `each_document` keeps only one invoice in memory at a time, and `each_item` only one item
 - `Invoice810.new` takes field rules that replace the defaults, such as `header: { order_number: { segment: 'REF', index: 2 } }`
 - `EdiScanner::Acknowledgement855` reads EDI 855 order acknowledgements: each ordered line with the vendor's answers to it
 - `EdiScanner::ShipNotice856` reads EDI 856 ship notices: each order with its own boxes and items

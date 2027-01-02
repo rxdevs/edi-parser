@@ -45,6 +45,21 @@ class ShipNotice856Test < Minitest::Test
     assert_predicate notice, :success?
   end
 
+  def test_each_item_comes_with_its_order_and_box
+    body = [BSN, SHIPMENT, 'HL*2*1*O', 'HL*3*2*P', 'MAN*GM*BOX1', 'HL*4*3*I', LINE, 'SN1**5*EA', 'HL*5*2*P', 'MAN*GM*BOX2', 'HL*6*5*I',
+            LINE, 'MAN*GM*LABEL', 'CTT*6']
+    with_documents('856', [body]) do |path|
+      read = []
+      errors = EdiScanner::ShipNotice856.new.each_item(path) do |item, header, order, box|
+        read << [item, header[:shipment_number], order[:boxes].size, box[:label]]
+      end
+
+      first, second = EdiScanner::ShipNotice856.new.parse(path).documents[0].items
+      assert_equal [[first, 'SHIP1', 1, 'BOX1'], [second, 'SHIP1', 2, 'BOX2']], read
+      assert_empty errors
+    end
+  end
+
   def test_levels_are_linked_by_number_and_not_by_their_place_in_the_file
     notice = only_notice(
       BSN, SHIPMENT, 'HL*2*1*O', 'PRF*PO1', 'HL*3*1*O', 'PRF*PO2', 'HL*4*2*P', 'MAN*GM*BOX1', 'HL*5*3*I', 'LIN**VN*B',
