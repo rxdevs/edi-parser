@@ -130,6 +130,14 @@ class ShipNotice856Test < Minitest::Test
     assert_equal [nil, nil, 'PO1'], [*notice.header.values_at(:tracking_number, :ship_date), notice.orders[0][:order_number]]
   end
 
+  def test_streamed_items_come_with_their_order_and_box
+    with_documents('856', [[BSN, SHIPMENT, 'HL*2*1*O', 'PRF*PO1', 'HL*3*2*P', 'MAN*GM*BOX1', 'HL*4*3*I', 'LIN**VN*A', 'HL*5*2*I', 'LIN**VN*B']]) do |path|
+      EdiScanner::ShipNotice856.new.each_document(path, stream: true) do |notice|
+        assert_equal([%w[A PO1 BOX1], ['B', 'PO1', nil]], notice.items.map { |item, order, box| [item[:sku], order[:order_number], box && box[:label]] })
+      end
+    end
+  end
+
   # The HL line of an item is its own too, so an item whose order is missing says so.
   def test_each_item_has_the_problems_in_its_own_lines
     notice = only_notice(BSN, SHIPMENT, 'HL*2*1*O', 'HL*3*2*I', 'LIN**VN*A', 'SN1**X*EA', 'HL*4*9*P', 'HL*5*4*I', 'LIN**VN*B', 'CTT*Z')

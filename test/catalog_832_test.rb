@@ -109,6 +109,67 @@ class Catalog832Test < Minitest::Test
     end
   end
 
+  # An import makes a job from the header, loads the items in batches, and finishes the job.
+  def test_reads_one_catalog_at_a_time
+    log = []
+    with_documents('832', [[BCT, BUYER, LINE, LINE, LINE, 'CTT*3'], [BCT, 'N1*BY*OTHER*92*SHOP2', 'CTT*0'], [BCT, LINE]]) do |path|
+      errors = EdiScanner::Catalog832.new.each_document(path, stream: true) do |catalog|
+        batches = catalog.items.each_slice(2).map { |items| items.map { |item| item[:position] } }
+        log << [catalog.position, catalog.header[:customer_account], batches, catalog.summary[:line_count], catalog.success?]
+      end
+
+      assert_empty errors
+    end
+
+    assert_equal [[1, 'SHOP1', [[1, 2], [3]], 3, true], [2, 'SHOP2', [], 0, true], [3, nil, [[1]], nil, true]], log
+  end
+
+  # A full catalog replaces the old one, so a job must know that its catalog was cut off before it finishes.
+  def test_a_cut_off_catalog_is_known_before_the_next_one
+    log = []
+    cut = [BCT, LINE, 'CTP**INV*X', 'ST*832*0', BCT, LINE]
+    with_documents('832', [cut, [BCT, LINE]]) do |path|
+      EdiScanner::Catalog832.new.each_document(path, stream: true) do |catalog|
+        log << [catalog.errors, catalog.success?, catalog.items.map { |item| item[:errors].size }, catalog.errors.map(&:error_type)]
+      end
+    end
+
+    assert_equal [[nil, false, [2], %i[missing_segment invalid_format invalid_format]], [nil, false, [0], [:segment_count_mismatch]],
+                  [nil, false, [0], []]], log
+  end
+
+  def test_an_application_can_stop_halfway_in_a_catalog
+    log = []
+    with_documents('832', [[BCT, BUYER, LINE, LINE, LINE], [BCT, LINE], [BCT, LINE, LINE]]) do |path|
+      errors = EdiScanner::Catalog832.new.each_document(path, stream: true) do |catalog|
+        first = catalog.items.first unless catalog.position == 2
+        log << [catalog.position, first && first[:position], catalog.errors, catalog.success?]
+      end
+
+      assert_empty errors
+    end
+
+    assert_equal [[1, 1, nil, false], [2, nil, nil, false], [3, 1, nil, false]], log
+  end
+
+  def test_streamed_items_come_once_and_go_on_where_the_last_call_stopped
+    with_documents('832', [[BCT, LINE, LINE, LINE]]) do |path|
+      EdiScanner::Catalog832.new.each_document(path, stream: true) do |catalog|
+        assert_equal([[1], [2, 3], []], [catalog.items.first(1), catalog.items.to_a, catalog.items.to_a].map { |items| items.map { |item| item[:position] } })
+        assert_predicate catalog, :success?
+      end
+    end
+  end
+
+  # An application's own StopIteration must not look like the end of the catalog.
+  def test_an_error_in_the_application_is_raised
+    with_documents('832', [[BCT, LINE, LINE]]) do |path|
+      assert_raises(StopIteration) do
+        EdiScanner::Catalog832.new.each_document(path, stream: true) { |catalog| catalog.items.each { [].each.next } }
+      end
+    end
+  end
+
   # Some vendors name the customer only in the ISA.
   def test_customer_account_from_the_isa
     parser = EdiScanner::Catalog832.new(header: { customer_account: { segment: 'ISA', index: 8 } })

@@ -51,6 +51,10 @@ class ParserContractTest < Minitest::Test
           assert_operator in_memory(Hash) { |hash| hash.key?(:position) && hash[:position] > 100 }, :<, 50
         end
         assert_equal 1000, count
+
+        parser.new.each_document(path, stream: true) do |document|
+          document.items.each_slice(500) { assert_operator in_memory(EdiScanner::Base::Segment), :<, 50 }
+        end
       end
     end
 
@@ -80,6 +84,21 @@ class ParserContractTest < Minitest::Test
 
         assert_equal [[:quantity], [], [:quantity]], found
         assert_equal [rules[:header].keys[0], :quantity, :quantity, rules[:summary].keys[0]], at_the_end.map(&:field_name).compact
+      end
+    end
+
+    define_method("test_#{number}_streams_the_same_document") do
+      body = ['HL*1**O', 'HL*2*1*I', "#{defaults[:item_segment]}*1*1", 'HL*3*1*I', "#{defaults[:item_segment]}*X*1"]
+      with_documents(number, [body, [], body]) do |path|
+        whole = parser.new.parse(path).documents
+        streamed = []
+        parser.new.each_document(path, stream: true) do |document|
+          items = document.items.map { |item, *| item.except(:errors) }
+          streamed << [document.position, document.control_number, document.header, items, document.summary, document.errors.map(&:to_h)]
+        end
+
+        assert_equal(whole.map { |d| [d.position, d.control_number, d.header, d.items.map { |i| i.except(:errors) }, d.summary, d.errors.map(&:to_h)] },
+                     streamed)
       end
     end
 

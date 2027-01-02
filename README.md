@@ -67,15 +67,20 @@ lines.first   # => ['INV001', 'PRODUCT ONE']
 errors        # => []
 ```
 
-A document without items gives nothing here. `parse` and `each_document` do show it.
+A document without items gives nothing here. The other ways to read do show it.
 
 An 856 also gives the order and box of each item: `{ |item, header, order, box| ... }`. Their own `items` stay empty here.
 
-An 832 can hold a whole catalog for each of several customers, so read it with `each_item`. Each item comes with the header of its own catalog. A product that the file repeats comes back each time:
+An 832 can hold a large catalog for each of several customers. With `stream: true`, `each_document` gives one catalog at a time, and its items are read only when you ask for them:
 
 ```ruby
 products = []
-EdiScanner::Catalog832.new.each_item('catalog.edi') { |item, header| products << [header[:customer_account], item] }
+problems = []
+EdiScanner::Catalog832.new.each_document('catalog.edi', stream: true) do |catalog|
+  customer = catalog.header[:customer_account]
+  catalog.items.each_slice(500) { |batch| batch.each { |item| products << [customer, item] } }
+  problems.concat(catalog.errors)   # a catalog that was cut off has a missing_segment here
+end
 customer, product = products.first
 
 customer                    # => 'SHOP1'
@@ -83,7 +88,13 @@ product[:sku]               # => 'SKU1'
 product[:price]             # => BigDecimal('10.50')
 product[:prices].first      # => { type: 'AWP', amount: BigDecimal('12') }
 products.size               # => 2
+problems                    # => []
 ```
+
+- Each item comes once, and a product that the file repeats comes back each time.
+- `errors` and `summary` are `nil` until the last item has been read, and `success?` is `false`. Only then is it known that a catalog was cut off.
+- You can stop halfway. The next catalog is still read from its start.
+- This works for every type. An 856 gives each item with its order and box.
 
 In an 855, each ordered line has the vendor's answers to it. A substitute is in the answer, so it never replaces what was ordered:
 

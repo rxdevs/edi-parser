@@ -12,7 +12,7 @@ The shortest complete example is `lib/edi_scanner/acknowledgement_855.rb`. The g
 | `base/parser.rb` | Walk one document, read its fields, convert the values | One shared way of reading. A type may replace one step of it | The other files in `base/` |
 | `base/envelope.rb` | Open the file, split it into documents, check counts and control numbers | A stream: each line is read, used and forgotten | `sniffer.rb`, `defaults.rb` |
 | `base/overrides.rb` | Check an application's rules and put them in place of the defaults | Check first, then replace whole rules. The defaults never change | The envelope's pattern for a segment ID |
-| `base/result.rb` | The shape of what comes back | `Data` objects that hold plain hashes | Nothing |
+| `base/result.rb` | The shape of what comes back | `Data` objects that hold plain hashes. A streamed document asks the parser for its next item | Nothing |
 | `parse_error.rb` | Say what is wrong, and on which line | Problems are collected, not raised | Nothing |
 
 The arrows go one way: `base/` never names a type, and a type never uses another type. Of these parts, only the envelope opens a file or knows about separators.
@@ -28,6 +28,7 @@ The arrows go one way: `base/` never names a type, and a type never uses another
 | --- | --- | --- |
 | `parse` | Every document at once | The values of all documents. For small files |
 | `each_document` | Each document when it ends, already checked | The values of one document |
+| `each_document` with `stream: true` | Each document when its header is complete. Its items are read when the application asks for them, and its problems are known after the last one | One item |
 | `each_item` | Each item when the next one starts. The problems come at the end | One item. An 856 also keeps its orders, its boxes and the number of each level, because a later line can refer to them |
 
 ## DEFAULTS

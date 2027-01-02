@@ -51,14 +51,20 @@ module EdiScanner
       end
 
       # Yields each document as soon as it has been read, so only the values of one are in memory at a time.
+      # With stream: true, it yields the document when its header is complete, and its items are read when you ask.
       #
       # @param file_path [String] Path to the EDI file
-      # @yield [Base::Document]
+      # @param stream [Boolean] for a document that is itself very large
+      # @yield [Base::Document, Base::StreamedDocument]
       # @return [Array<ParseError>] problems with the file itself, known only after the last document
       # @raise [WrongDocumentTypeError] when the file holds only other document types
       #
-      def each_document(file_path)
-        each_transaction(file_path) { |transaction| yield build_document(transaction) }
+      def each_document(file_path, stream: false)
+        each_transaction(file_path) do |transaction|
+          next yield(build_document(transaction)) unless stream
+
+          yield StreamedDocument.new(transaction, enum_for(:build_document, transaction))
+        end
       end
 
       # Yields each item as soon as it has been read and keeps none, for a document that is itself very large.
