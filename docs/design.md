@@ -28,7 +28,7 @@ The arrows go one way: `base/` never names a type, and a type never uses another
 | --- | --- | --- |
 | `parse` | Every document at once | The values of all documents. For small files |
 | `each_document` | Each document when it ends, already checked | The values of one document |
-| `each_document` with `stream: true` | Each document when its header is complete. Its items are read when the application asks for them, and its problems are known after the last one | One item |
+| `each_document` with `stream: true` | Each document when its header is complete. Its items are read when the application asks for them, and its problems are known after the last one | One item. For an 856, the same as `each_item` |
 | `each_item` | Each item when the next one starts. The problems come at the end | One item. An 856 also keeps its orders, its boxes and the number of each level, because a later line can refer to them |
 
 ## DEFAULTS
