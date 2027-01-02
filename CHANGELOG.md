@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
   the file is complete. `each_document` keeps only one invoice in memory at a time, and `each_item` only one item
 - `Invoice810.new` takes field rules that replace the defaults, such as `header: { order_number: { segment: 'REF', index: 2 } }`
 - A field rule can have a `transform`, a proc that makes the value from the text in the file, in every type
+- Each item has the `errors` in its own lines
 - `EdiScanner::Acknowledgement855` reads EDI 855 order acknowledgements: each ordered line with the vendor's answers to it
 - `EdiScanner::ShipNotice856` reads EDI 856 ship notices: each order with its own boxes and items
 - `EdiScanner::Catalog832` reads EDI 832 catalogs like the other types: default rules, several catalogs in one file, and the

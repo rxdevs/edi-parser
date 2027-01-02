@@ -23,7 +23,7 @@ class Catalog832Test < Minitest::Test
                     packs: [{ size: '2.5', unit: 'ML' }],
                     descriptions: [{ type: 'F', code: '08', text: 'PRODUCT ONE' }],
                     references: [{ type: 'Q1', value: nil, description: 'CONTRACT', details: 'A>B' }],
-                    codes: [%w[VC SKU1], %w[N4 00000000001], %w[UP 000000000012]] }], catalog.items
+                    codes: [%w[VC SKU1], %w[N4 00000000001], %w[UP 000000000012]], errors: [] }], catalog.items
     assert_equal({ line_count: 1 }, catalog.summary)
     assert_predicate catalog, :success?
   end
@@ -130,7 +130,7 @@ class Catalog832Test < Minitest::Test
     item = catalog.items[0]
 
     assert_equal [nil], catalog.header.except(:parties).values.uniq
-    assert_equal [nil], item.except(:position, :codes, :prices, :packs, :descriptions, :references).values.uniq
+    assert_equal [nil], item.except(:position, :codes, :prices, :packs, :descriptions, :references, :errors).values.uniq
     assert_equal [nil], item.values_at(:prices, :packs, :descriptions, :references).flatten.flat_map(&:values).uniq
     assert_predicate catalog, :success?
   end

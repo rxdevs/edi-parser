@@ -17,7 +17,7 @@ class ShipNotice856Test < Minitest::Test
       'HL*4*3*I', 'LIN*1*UP*300000000001*ND*00000000001*VC*SKU1', 'SN1**5*EA', 'PID*F****PRODUCT ONE', 'CTT*4'
     )
     item = { position: 1, sku: 'SKU1', ndc: '00000000001', upc: '300000000001', name: 'PRODUCT ONE', quantity: 5, unit: 'EA',
-             codes: [%w[UP 300000000001], %w[ND 00000000001], %w[VC SKU1]], boxes: [] }
+             codes: [%w[UP 300000000001], %w[ND 00000000001], %w[VC SKU1]], boxes: [], errors: [] }
 
     assert_equal({ shipment_number: 'SHIP1', notice_date: Date.new(2027, 1, 2), ship_date: Date.new(2027, 1, 3),
                    carrier: 'CARR', tracking_number: 'TRACK1' }, notice.header)
@@ -130,12 +130,21 @@ class ShipNotice856Test < Minitest::Test
     assert_equal [nil, nil, 'PO1'], [*notice.header.values_at(:tracking_number, :ship_date), notice.orders[0][:order_number]]
   end
 
+  # The HL line of an item is its own too, so an item whose order is missing says so.
+  def test_each_item_has_the_problems_in_its_own_lines
+    notice = only_notice(BSN, SHIPMENT, 'HL*2*1*O', 'HL*3*2*I', 'LIN**VN*A', 'SN1**X*EA', 'HL*4*9*P', 'HL*5*4*I', 'LIN**VN*B', 'CTT*Z')
+
+    assert_equal [%i[quantity], [nil]], [notice.items[0][:errors].map(&:field_name), notice.items[1][:errors].map(&:field_name)]
+    assert_equal :missing_order, notice.items[1][:errors][0].error_type
+    assert_equal([:quantity, nil, nil, :level_count], notice.errors.map(&:field_name))
+  end
+
   def test_missing_values_are_nil_without_an_error
     notice = only_notice('BSN', SHIPMENT, 'HL*2*1*O', 'HL*3*2*P', 'HL*4*3*I')
 
     assert_equal [nil], notice.header.values.uniq
     assert_equal [nil, nil, nil], [notice.orders[0][:order_number], *notice.orders[0][:boxes][0].values_at(:label, :tracking_number)]
-    assert_equal [nil], notice.items[0].except(:position, :codes, :boxes).values.uniq
+    assert_equal [nil], notice.items[0].except(:position, :codes, :boxes, :errors).values.uniq
     assert_predicate notice, :success?
   end
 

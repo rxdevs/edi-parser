@@ -81,10 +81,13 @@ module EdiScanner
 
       transaction.segments.each do |segment|
         if segment.id == 'HL'
-          finish_item(parts, *parts[:place], &)
+          finish_item(parts, errors, &)
           section = start_level(segment, parts, levels, counts, errors)
         end
-        section = :summary if @defaults[:summary_segments].include?(segment.id)
+        if @defaults[:summary_segments].include?(segment.id)
+          finish_item(parts, errors, &)
+          section = :summary
+        end
         next unless section
 
         if section == :item && segment.id == @defaults[:item_segment]
@@ -94,7 +97,7 @@ module EdiScanner
         add_to_lists(section, segment, parts, errors)
       end
 
-      finish_item(parts, *parts[:place], &)
+      finish_item(parts, errors, &)
       check_count(:level_count, transaction, parts[:summary], counts[:levels], errors)
       Document.new(position: transaction.position, control_number: transaction.control_number,
                    errors: transaction.errors + errors, **parts.slice(:header, :orders, :items, :summary))

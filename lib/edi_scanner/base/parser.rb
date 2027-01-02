@@ -124,28 +124,34 @@ module EdiScanner
 
         transaction.segments.each do |segment|
           section = next_section(segment, section)
+          finish_item(parts, errors, &) unless section == :item
           if segment.id == @defaults[:item_segment]
-            finish_item(parts, &)
+            finish_item(parts, errors, &)
             parts[:item] = new_item(segment, count += 1, errors)
           end
           read_fields(section, segment, parts[section], errors)
           add_to_lists(section, segment, parts, errors)
         end
 
-        finish_item(parts, &)
+        finish_item(parts, errors, &)
         check_count(:line_count, transaction, parts[:summary], count, errors)
         Document.new(position: transaction.position, control_number: transaction.control_number,
                      errors: transaction.errors + errors, **parts.slice(:header, :items, :summary))
       end
 
-      # An item is finished when the next one starts. A block gets it, and then the document doesn't keep it.
-      # place: what the item is in besides the document, such as its order and box.
-      def finish_item(parts, *place)
+      # An item is finished when the next one or the summary starts. A block gets it, and then the document doesn't
+      # keep it. parts[:place] is what the item is in besides the document, such as its order and box.
+      def finish_item(parts, errors)
+        first_error = parts[:first_error]
+        parts[:first_error] = errors.size # what is found from here on belongs to the next item
         item = parts.delete(:item)
         return unless item
+
+        item[:errors] = errors.drop(first_error)
+        place = parts[:place]
         return yield(item, parts[:header], *place) if block_given?
 
-        [parts, *place.compact].each { |part| part[:items] << item }
+        [parts, *place&.compact].each { |part| part[:items] << item }
       end
 
       def next_section(segment, section)

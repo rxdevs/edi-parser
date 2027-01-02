@@ -117,26 +117,26 @@ order[:boxes].first[:items] == order[:items]    # => true
 | Type | Part | Fields |
 |------|------|--------|
 | 810 | `header` | `invoice_number`, `invoice_date`, `order_number`, `type_code`, `customer_account`, `ship_to_dea`, `due_date` |
-| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `price`, `codes`, `charges`, `taxes` |
+| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `price`, `codes`, `charges`, `taxes`, `errors` |
 | | `summary` | `total`, `line_count`, `charges`, `taxes` |
 | | each charge | `type` (`C` is a charge, `A` an allowance), `code`, `amount`, `description` |
 | | each tax | `type`, `amount` |
 | 832 | `header` | `catalog_type`, `purpose` (`00` is a full catalog, `04` only the changes), `customer_account`, `parties` |
 | | each of `parties` | `role` (such as `BY`, the buyer), `account_number` |
-| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `price`, `quantity` (in stock), `expiration_date`, `manufacturer`, `codes`, `prices`, `packs`, `descriptions`, `references` |
+| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `price`, `quantity` (in stock), `expiration_date`, `manufacturer`, `codes`, `prices`, `packs`, `descriptions`, `references`, `errors` |
 | | each price | `type` (such as `INV`, the invoice price), `amount` |
 | | each pack | `size`, `unit` |
 | | each description | `type`, `code`, `text` |
 | | each reference | `type`, `value`, `description`, `details` |
 | | `summary` | `line_count` |
 | 855 | `header` | `order_number`, `vendor_order_number` |
-| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `quantity`, `unit`, `price`, `codes`, `answers` |
+| | each of `items` | `position`, `line_number`, `sku`, `ndc`, `quantity`, `unit`, `price`, `codes`, `answers`, `errors` |
 | | each answer | `status`, `quantity`, `sku`, `ndc`, `codes` |
 | | `summary` | `line_count` |
 | 856 | `header` | `shipment_number`, `notice_date`, `ship_date`, `carrier`, `tracking_number` |
 | | each of `orders` | `order_number`, `boxes`, `items` |
 | | each box | `label`, `tracking_number`, `items` (not for a box in `item[:boxes]`) |
-| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `codes`, `boxes` |
+| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `quantity`, `unit`, `codes`, `boxes`, `errors` |
 | | `summary` | `level_count` |
 
 - Quantities and amounts are `BigDecimal`, dates are `Date`, and identifiers are text, so leading zeros are kept.
@@ -185,10 +185,13 @@ parser.parse('invoice.edi').documents.first.items.first[:ndc]   # => '00000-0000
 A problem doesn't stop the reading. `document.errors` has the problems in one document, and `result.errors` those of the file itself:
 
 ```ruby
-result.success?   # => true
-result.errors     # => []
-invoice.errors    # => []
+result.success?                # => true
+result.errors                  # => []
+invoice.errors                 # => []
+invoice.items.first[:errors]   # => []
 ```
+
+`item[:errors]` has the problems in the lines of that item. They are in `document.errors` too.
 
 Each error has an `error_type`, `message`, `segment_type` and `line_number`, and a wrong count also has `expected` and `actual`. A message never contains text from the file.
 

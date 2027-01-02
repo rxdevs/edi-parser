@@ -24,7 +24,7 @@ class Invoice810Test < Minitest::Test
                    due_date: Date.new(2026, 2, 14) }, invoice.header)
     assert_equal [{ position: 1, line_number: '1', sku: 'SKU1', ndc: '00000000001', upc: nil, name: 'PRODUCT ONE',
                     quantity: BigDecimal('2'), unit: 'EA', price: BigDecimal('10.50'), charges: [], taxes: [],
-                    codes: [%w[VN SKU1], %w[N4 00000000001]] }], invoice.items
+                    codes: [%w[VN SKU1], %w[N4 00000000001]], errors: [] }], invoice.items
     assert_equal({ total: BigDecimal('21'), line_count: 1, charges: [], taxes: [] }, invoice.summary)
     assert_equal 1, invoice.position
     assert_equal '0001', invoice.control_number

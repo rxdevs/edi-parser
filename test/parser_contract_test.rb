@@ -68,6 +68,21 @@ class ParserContractTest < Minitest::Test
       end
     end
 
+    # While streaming, the problems at the end come too late to do something with the item.
+    define_method("test_#{number}_item_has_the_problems_in_its_own_lines") do
+      start = defaults[:item_segment]
+      rules = { header: { sections[:header].keys.first => { segment: 'ZZ1', index: 1 } }, item: { quantity: { segment: start, index: 1 } } }
+      rules[:summary] = { sections[:summary].keys.last => { segment: defaults[:summary_segments].last, index: 1 } }
+      body = ["ZZ1*\xFF", 'HL*1**I', "#{start}*X*1", 'HL*2**I', "#{start}*5*1", 'HL*3**I', "#{start}*Y*1", "#{defaults[:summary_segments].last}*\xFF"]
+      with_documents(number, [body]) do |path|
+        found = []
+        at_the_end = parser.new(**rules).each_item(path) { |item, *| found << item[:errors].map(&:field_name).grep(:quantity) }
+
+        assert_equal [[:quantity], [], [:quantity]], found
+        assert_equal [rules[:header].keys[0], :quantity, :quantity, rules[:summary].keys[0]], at_the_end.map(&:field_name).compact
+      end
+    end
+
     define_method("test_#{number}_lists_name_real_sections") do
       assert_empty defaults[:lists].flat_map { |part, lists| [part, *lists.values] } - sections.keys
       assert_empty defaults.fetch(:levels, {}).keys - defaults[:lists].each_value.flat_map(&:values)
