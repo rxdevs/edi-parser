@@ -364,19 +364,6 @@ metadata = EdiScanner.extract_metadata('file.edi', {
 
 Metadata extraction stops at the first item segment (LIN) for efficiency.
 
-### Files with Several Catalogs
-
-One 832 file can hold a catalog for each of several customers. `each_catalog` gives the path of each one, to read as usual:
-
-```ruby
-EdiScanner.each_catalog('file.edi') do |path|
-  customer = EdiScanner.extract_metadata(path)[:external_customer_id]
-  EdiScanner.each(path, config: config).each { |item| save(customer, item) }
-end
-```
-
-A file with one catalog is given back as it is. Otherwise each path is a temporary file, deleted when the block ends.
-
 ### Optional Behaviors (Opt-in)
 
 These options are **off by default** to keep the gem vendor-agnostic. Use them only if your application needs the extra behavior.

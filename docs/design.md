@@ -101,7 +101,7 @@ Lines that only belong to the line above them need no code, just `levels`.
 
 ## The older 832 engine
 
-`Catalog832` follows this page. `EdiScanner.parse`, `each`, `extract_metadata`, `each_catalog` and `analyze` are older, and read an 832 with an engine of their own: `engine.rb`, `field.rb`, `definition.rb`, `metadata_extractor.rb`, `analyzer.rb` and `catalog_splitter.rb`. They stay for the applications that call them, and get fixes only.
+`Catalog832` follows this page. `EdiScanner.parse`, `each`, `extract_metadata` and `analyze` are older, and read an 832 with an engine of their own: `engine.rb`, `field.rb`, `definition.rb`, `metadata_extractor.rb` and `analyzer.rb`. They stay for the applications that call them, and get fixes only.
 
 ## What we chose not to do
 

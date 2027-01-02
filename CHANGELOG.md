@@ -16,7 +16,6 @@ All notable changes to this project will be documented in this file.
 - `EdiScanner::ShipNotice856` reads EDI 856 ship notices: each order with its own boxes and items
 - `EdiScanner::Catalog832` reads EDI 832 catalogs like the other types: default rules, several catalogs in one file, and the
   lines of each company together. `EdiScanner.parse` and the other older calls keep working
-- `EdiScanner.each_catalog` reads a file that holds several catalogs, such as one per customer, one catalog at a time
 - `bigdecimal` as a runtime dependency
 - Initial gem structure
 - Streaming EDI 832 parser with coordinate-based extraction
