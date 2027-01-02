@@ -2,7 +2,7 @@
 
 Every EDI type is one small file that is almost only data. One shared parser does the work.
 
-This page is about every type except the 832, which is older and has [its own part](#the-832) below. The shortest complete example is `lib/edi_scanner/acknowledgement_855.rb`.
+The shortest complete example is `lib/edi_scanner/acknowledgement_855.rb`. The gem also still has [an older way to read an 832](#the-older-832-engine), which no new code follows.
 
 ## The parts
 
@@ -41,12 +41,22 @@ Each type has one frozen hash with everything about where a field is. These keys
 | `summary_segments` | The segments that end the items |
 | `codes_start` | For a segment with pairs of a code and a value: the place of the first pair |
 | `lists` | Which part holds which repeated section, such as the charges of an item. Outside a part that is listed, a repeated section goes to the summary. `{}` when nothing repeats |
+| `levels` | Only for a repeated section that owns the lines after it: the segment that `starts` it, and the segments that it `holds`. Any other segment ends it |
 
-Every other key is a section: `header`, `item`, `summary`, or a part that repeats, such as `charge`. A repeated part is read from one segment. A section holds one rule per field:
+Every other key is a section: `header`, `item`, `summary`, or a part that repeats, such as `charge`. A repeated part is read from one segment, unless it has a level. For example, a reference number in a catalog's header belongs to the company above it:
+
+```ruby
+lists: { header: { parties: :party } },
+levels: { party: { starts: 'N1', holds: %w[N2 N3 N4 REF PER] } }
+```
+
+A line that a level holds can still fill a field of the header or the item too. A part inside a level can have lists and a level of its own.
+
+A section holds one rule per field:
 
 | Option | Meaning |
 | --- | --- |
-| `segment` | The segment to read |
+| `segment` | The segment to read. Only a header field can also be in the `ISA` or `GS` |
 | `index` | The place of the value, from 1 |
 | `after_qualifier` | Instead of `index`: the code before the value. In a list, the first one with a value wins |
 | `qualifier` | Read the segment only if this `value` is at this `index`. In a list of qualifiers, all must match. In a list of values, any may match |
@@ -72,7 +82,9 @@ An application can replace the rule of any field. It can't add a field.
 
 ## When a type needs its own code
 
-Only when its document has more levels than header, items and summary. Then it replaces `build_document`, and no other shared method. It ends each item with `finish_item`. The 856 does this, because its items are in boxes and its boxes are in orders.
+Only when the file itself numbers its levels, as the `HL` segments of an 856 do for its orders, boxes and items. Then the type replaces `build_document`, and no other shared method. It ends each item with `finish_item`.
+
+Lines that only belong to the line above them need no code, just `levels`.
 
 ## Add a type
 
@@ -84,11 +96,9 @@ Only when its document has more levels than header, items and summary. Then it r
 
 `test/parser_contract_test.rb` checks the shape of every type by itself, and `test/readme_test.rb` runs the README's examples. The job of each part and the direction of the arrows are checked in review.
 
-## The 832
+## The older 832 engine
 
-The 832 has its own engine: `engine.rb`, `field.rb`, `definition.rb`, `metadata_extractor.rb` and `analyzer.rb`. `catalog_832.rb` only gives it the same kind of class, and `catalog_splitter.rb` splits a file that holds several catalogs.
-
-It doesn't use `base/`, because the application describes the whole catalog itself, with options that no other type has. Both read a file the same way: a line is read, used and forgotten.
+`Catalog832` follows this page. `EdiScanner.parse`, `each`, `extract_metadata`, `each_catalog` and `analyze` are older, and read an 832 with an engine of their own: `engine.rb`, `field.rb`, `definition.rb`, `metadata_extractor.rb`, `analyzer.rb` and `catalog_splitter.rb`. They stay for the applications that call them, and get fixes only.
 
 ## What we chose not to do
 
@@ -98,5 +108,5 @@ It doesn't use `base/`, because the application describes the whole catalog itse
 | A registry that finds the parser for a file | The application knows which type it has |
 | Generated methods, such as `invoice.total` | Replacing a field needs plain data, and generated methods are hard to follow |
 | A type that inherits from another type | A change in one would change the other |
-| A shared engine for nested levels | Only the 856 has them |
+| Describe the numbered levels of an 856 as rules | No other type has them |
 | Interfaces for other kinds of input | There is one kind: a file |

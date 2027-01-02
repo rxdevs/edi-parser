@@ -10,7 +10,7 @@ class ParserContractTest < Minitest::Test
   OVERRIDES = EdiScanner::Base::Overrides
   TYPES = [nil, :text, :decimal, :cents, :integer, :date].freeze
 
-  BASE.subclasses.each do |parser|
+  TestHelper.types.each do |parser|
     defaults = parser::DEFAULTS
     sections = defaults.except(*OVERRIDES::SETTINGS)
     number = defaults[:document_type]
@@ -54,8 +54,16 @@ class ParserContractTest < Minitest::Test
       end
     end
 
+    define_method("test_#{number}_header_field_can_be_in_the_isa") do
+      field = sections[:header].find { |_name, rule| rule[:type].nil? }.first
+      result = parse_documents(parser.new(header: { field => { segment: 'ISA', index: 6 } }), [], [])
+
+      assert_equal(%w[SENDER SENDER], result.documents.map { |document| document.header[field] })
+    end
+
     define_method("test_#{number}_lists_name_real_sections") do
       assert_empty defaults[:lists].flat_map { |part, lists| [part, *lists.values] } - sections.keys
+      assert_empty defaults.fetch(:levels, {}).keys - defaults[:lists].each_value.flat_map(&:values)
       sections.each_key { |section| OVERRIDES.check_one_segment(section, defaults) }
     end
 

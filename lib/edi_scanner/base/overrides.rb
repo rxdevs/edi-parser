@@ -6,9 +6,10 @@ module EdiScanner
     # A rule that can't work raises at once, so a typo is not mistaken for a missing value.
     module Overrides
       # What a type is. Everything else in DEFAULTS is a section of fields that an application can override.
-      SETTINGS = %i[document_type item_segment summary_segments codes_start lists].freeze
+      SETTINGS = %i[document_type item_segment summary_segments codes_start lists levels].freeze
       OPTIONS = %i[segment index after_qualifier qualifier type].freeze
-      OUTSIDE = %w[ISA GS SE GE IEA].freeze # not part of a document, so a field is never found there
+      OUTSIDE = %w[SE GE IEA].freeze # the end of a document, a group and a file
+      AROUND = %w[ISA GS].freeze # before every document, so only a header field can be there
 
       module_function
 
@@ -28,6 +29,7 @@ module EdiScanner
 
       def check(section, name, rule, fields)
         problem = fields.key?(name) ? problem_with(rule, fields[name][:type]) : 'is not a field of this type'
+        problem ||= place_problem(section, rule)
         raise ConfigurationError, "#{section} #{name.inspect} #{problem}" if problem
       end
 
@@ -67,14 +69,23 @@ module EdiScanner
         end
       end
 
-      # Each SAC is one charge, so a charge read from two segments would become two charges.
+      def place_problem(section, rule)
+        return if section == :header || !AROUND.include?(rule[:segment])
+
+        "can't be in #{rule[:segment]}, only a header field can"
+      end
+
+      # Each SAC is one charge, so a charge read from two segments would become two charges,
+      # unless a level says that the second one belongs to the first.
       def check_one_segment(section, defaults)
         return unless defaults[:lists].each_value.any? { |lists| lists.value?(section) }
 
         segments = defaults[section].values.map { |rule| rule[:segment] }.uniq
-        return if segments.one?
+        level = defaults.dig(:levels, section)
+        return if level ? (segments - [level[:starts], *level[:holds]]).empty? : segments.one?
 
-        raise ConfigurationError, "All #{section} fields must come from one segment, not #{segments.join(' and ')}"
+        place = level ? [level[:starts], *level[:holds]].join(', ') : 'one segment'
+        raise ConfigurationError, "All #{section} fields must come from #{place}, not #{segments.join(' and ')}"
       end
     end
   end

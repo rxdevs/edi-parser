@@ -96,8 +96,8 @@ module EdiScanner
         end
       end
 
-      def each_segment_of_transaction
-        yield @transaction.opening
+      def each_segment_of_transaction(&)
+        @open.each_value(&) # the ISA, GS and ST, because a header field can be in them
         while (segment = next_segment)
           break if CLOSED_BY.key?(segment.id) || CLOSED_BY.value?(segment.id)
 

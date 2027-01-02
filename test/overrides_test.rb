@@ -96,6 +96,7 @@ class OverridesTest < Minitest::Test
   def test_refuses_unknown_names
     assert_refused 'Unknown section :footer', footer: {}
     assert_refused 'Unknown section :item_segment', item_segment: 'LIN'
+    assert_refused 'Unknown section :levels', levels: {}
     assert_refused 'Unknown section "header"', 'header' => {}
     assert_refused 'header :po_date is not a field of this type', header: { po_date: { segment: 'BIG', index: 3 } }
     assert_refused 'header needs a hash of fields', header: nil
@@ -108,7 +109,8 @@ class OverridesTest < Minitest::Test
       { segment: 'IT1', index: 7, type: :decimal } => "can't change its type",
       { index: 7 } => 'needs a segment in the document, such as REF',
       { segment: 'IT1*', index: 7 } => 'needs a segment in the document, such as REF',
-      { segment: 'GS', index: 3 } => 'needs a segment in the document, such as REF',
+      { segment: 'SE', index: 1 } => 'needs a segment in the document, such as REF',
+      { segment: 'GS', index: 3 } => "can't be in GS, only a header field can",
       { segment: :IT1, index: 7 } => 'needs a segment in the document, such as REF',
       { segment: 'IT1' } => 'needs index or after_qualifier, not both',
       { segment: 'IT1', index: 7, after_qualifier: 'VN' } => 'needs index or after_qualifier, not both',

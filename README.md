@@ -7,7 +7,7 @@ A Ruby gem that reads EDI files and gives back plain Ruby data.
 | 810, a vendor's invoice | `EdiScanner::Invoice810` |
 | 855, a vendor's answer to an order | `EdiScanner::Acknowledgement855` |
 | 856, a ship notice | `EdiScanner::ShipNotice856` |
-| 832, a price catalog | `EdiScanner::Catalog832`, or `EdiScanner.parse` with your own fields |
+| 832, a price catalog | `EdiScanner::Catalog832` |
 
 ## Features
 
@@ -30,7 +30,7 @@ Or install directly:
 gem install edi_scanner
 ```
 
-## Reading an 810, 855 or 856
+## Reading an 810, 832, 855 or 856
 
 Each type has its own class. Every class works the same way:
 
@@ -67,7 +67,23 @@ lines.first   # => ['INV001', 'PRODUCT ONE']
 errors        # => []
 ```
 
+A document without items gives nothing here. `parse` and `each_document` do show it.
+
 An 856 also gives the order and box of each item: `{ |item, header, order, box| ... }`. Their own `items` stay empty here.
+
+An 832 can hold a whole catalog for each of several customers, so read it with `each_item`. Each item comes with the header of its own catalog. A product that the file repeats comes back each time:
+
+```ruby
+products = []
+EdiScanner::Catalog832.new.each_item('catalog.edi') { |item, header| products << [header[:customer_account], item] }
+customer, product = products.first
+
+customer                    # => 'SHOP1'
+product[:sku]               # => 'SKU1'
+product[:price]             # => BigDecimal('10.50')
+product[:prices].first      # => { type: 'AWP', amount: BigDecimal('12') }
+products.size               # => 2
+```
 
 In an 855, each ordered line has the vendor's answers to it. A substitute is in the answer, so it never replaces what was ordered:
 
@@ -105,6 +121,14 @@ order[:boxes].first[:items] == order[:items]    # => true
 | | `summary` | `total`, `line_count`, `charges`, `taxes` |
 | | each charge | `type` (`C` is a charge, `A` an allowance), `code`, `amount`, `description` |
 | | each tax | `type`, `amount` |
+| 832 | `header` | `catalog_type`, `purpose` (`00` is a full catalog, `04` only the changes), `customer_account`, `parties` |
+| | each of `parties` | `role` (such as `BY`, the buyer), `account_number` |
+| | each of `items` | `position`, `sku`, `ndc`, `upc`, `name`, `price`, `quantity` (in stock), `expiration_date`, `manufacturer`, `codes`, `prices`, `packs`, `descriptions`, `references` |
+| | each price | `type` (such as `INV`, the invoice price), `amount` |
+| | each pack | `size`, `unit` |
+| | each description | `type`, `code`, `text` |
+| | each reference | `type`, `value`, `description`, `details` |
+| | `summary` | `line_count` |
 | 855 | `header` | `order_number`, `vendor_order_number` |
 | | each of `items` | `position`, `line_number`, `sku`, `ndc`, `quantity`, `unit`, `price`, `codes`, `answers` |
 | | each answer | `status`, `quantity`, `sku`, `ndc`, `codes` |
@@ -135,7 +159,7 @@ parser.parse('invoice.edi').documents.first.header[:customer_account]   # => 'SH
 
 | Option | Meaning |
 |--------|---------|
-| `segment` | The segment to read, such as `N1` |
+| `segment` | The segment to read, such as `N1`. Only a header field can also be in the `ISA` or `GS` |
 | `index` | The place of the value in it, from 1 |
 | `after_qualifier` | Instead of `index`: the code that comes before the value, such as `VN`. In a list, the first one found wins |
 | `qualifier` | Read the segment only if it has this value at this place. In a list, all must match |
@@ -158,7 +182,7 @@ Each error has an `error_type`, `message`, `segment_type` and `line_number`, and
 |--------------|---------|
 | `missing_segment` | A start or an end is missing. The file is often cut off |
 | `segment_count_mismatch`, `document_count_mismatch`, `group_count_mismatch` | The file says it has more or fewer parts than were read |
-| `line_count_mismatch`, `level_count_mismatch` | The same, for the lines of an 810 or 855 and the levels of an 856 |
+| `line_count_mismatch`, `level_count_mismatch` | The same, for the lines of an 810, 832 or 855 and the levels of an 856 |
 | `control_number_mismatch` | A start and an end don't belong together |
 | `invalid_format` | A value can't be read |
 | `missing_order` | In an 856, a box or an item whose order isn't there. The item is still in `notice.items` |
@@ -174,15 +198,9 @@ rescue EdiScanner::WrongDocumentTypeError => e
 end
 ```
 
-## Reading an 832
+## The older 832 calls
 
-An 832 has no defaults. You describe the whole catalog, in one of the ways below. `Catalog832` keeps one config for both the items and the metadata:
-
-```ruby
-catalog = EdiScanner::Catalog832.new(config: { fields: { sku: { segment: 'LIN', after_qualifier: 'VC' } } })
-catalog.extract_metadata('inventory.edi')
-catalog.each_item('inventory.edi') { |item| puts item[:sku] }
-```
+Use `EdiScanner::Catalog832` in new code. These older calls read only an 832. They have no defaults, so you describe the whole catalog, in one of the ways below.
 
 ### DSL Configuration
 

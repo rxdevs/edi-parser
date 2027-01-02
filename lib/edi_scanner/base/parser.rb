@@ -5,7 +5,7 @@ require 'date'
 
 module EdiScanner
   module Base
-    # Shared by every type except the 832: reads a file's documents and the fields in them.
+    # Shared by every type: reads a file's documents and the fields in them.
     # A type is a class with DEFAULTS, such as Invoice810. The design is in docs/design.md.
     class Parser
       DECIMAL = /\A[+-]?(\d+\.?\d*|\.\d+)\z/
@@ -27,6 +27,10 @@ module EdiScanner
         # By segment, so that a segment without a rule costs almost nothing.
         @rules = @defaults.except(*Overrides::SETTINGS).transform_values do |fields|
           fields.group_by { |_name, rule| rule[:segment] }
+        end
+        # By the segment that starts a part. Without a level of its own, a part is one segment.
+        @lists = @defaults[:lists].transform_values do |lists|
+          lists.group_by { |_list, entry| @defaults.dig(:levels, entry, :starts) || @rules[entry].keys.first }
         end
       end
 
@@ -162,16 +166,25 @@ module EdiScanner
         { **@defaults[section].transform_values { nil }, **lists.transform_values { [] } }
       end
 
-      # Adds a part that repeats, such as a charge. Where its section has no lists, it belongs to the whole document.
+      # Adds a part that repeats, such as a charge, and fills it from the segments that its level holds.
+      # Where its section has no lists, it belongs to the whole document.
       def add_to_lists(section, segment, parts, errors)
-        part = @defaults[:lists].key?(section) ? section : :summary
-        @defaults[:lists].fetch(part, {}).each do |list, entry|
-          next unless @defaults[entry].each_value.any? { |rule| rule[:segment] == segment.id }
+        open = (parts[:open] ||= []) # the levels that this segment can be in, the innermost last
+        open.pop until open.empty? || holds?(open.last.first, segment)
+        owner, values = open.last || (@lists.key?(section) ? [section, parts[section]] : [:summary, parts[:summary]])
 
-          values = read_fields(entry, segment, blank_section(entry), errors)
-          values[:codes] = read_codes(segment, errors) if @defaults[:codes_start].key?(segment.id)
-          parts[part][list] << values
+        started = @lists.dig(owner, segment.id)
+        return (read_fields(owner, segment, values, errors) if open.any?) unless started
+
+        started.each do |list, entry|
+          values[list] << (part = read_fields(entry, segment, blank_section(entry), errors))
+          part[:codes] = read_codes(segment, errors) if @defaults[:codes_start].key?(segment.id)
+          open << [entry, part]
         end
+      end
+
+      def holds?(entry, segment)
+        @defaults.dig(:levels, entry, :holds)&.include?(segment.id) || @lists.dig(entry, segment.id)
       end
 
       def check_count(field, transaction, summary, actual, errors)
